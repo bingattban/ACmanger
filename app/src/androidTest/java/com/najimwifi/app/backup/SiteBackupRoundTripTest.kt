@@ -14,6 +14,10 @@ import com.najimwifi.app.data.repository.AccountingRepositoryImpl
 import com.najimwifi.app.data.repository.ManualBalanceRepository
 import com.najimwifi.app.data.repository.SiteHistoryRepository
 import com.najimwifi.app.data.settings.SettingsStore
+import com.najimwifi.app.data.settings.NajimSettings
+import com.najimwifi.app.data.settings.PortableSettingsCodec
+import com.najimwifi.app.domain.service.DebtAlertOptions
+import kotlinx.coroutines.flow.first
 import com.najimwifi.app.domain.contract.DeliveryRequest
 import com.najimwifi.app.domain.contract.SettlementCountInput
 import com.najimwifi.app.domain.contract.SettlementRequest
@@ -56,6 +60,14 @@ class SiteBackupRoundTripTest {
         val initialSettings = SettingsStore(app).portableSnapshot()
         var opened: NajimDatabase? = null
         try {
+            // Old portable preferences must not reactivate retired financial alerts.
+            val store = SettingsStore(app)
+            val previousAlerts = DebtAlertOptions(debtEnabled = true, settlementDelayEnabled = true, systemNotificationsEnabled = true)
+            val oldPreferences = PortableSettingsCodec.encode(NajimSettings(businessHeader = "اختبار", alerts = previousAlerts))
+            store.restorePortable(oldPreferences)
+            assertEquals("اختبار", store.settings.first().businessHeader)
+            assertEquals(DebtAlertOptions(), store.settings.first().alerts)
+            assertEquals(DebtAlertOptions(), PortableSettingsCodec.decode(store.portableSnapshot()).alerts)
             val db = NajimDatabase.create(app)
             opened = db
             val customer = CustomerEntity("site-test", "موقع اختبار", "تريم", createdAtEpochMillis = 1)
