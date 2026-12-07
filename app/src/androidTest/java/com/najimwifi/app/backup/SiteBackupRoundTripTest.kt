@@ -92,6 +92,7 @@ class SiteBackupRoundTripTest {
                 java.io.DataInputStream(it).readFully(bytes)
                 String(bytes, Charsets.US_ASCII)
             })
+            assertEquals(BackupKind.LEGACY_ENCRYPTED, LegacyBackupAccess.detect(app, uri))
             val preview = manager.inspectBackup(uri, phrase.copyOf())
             assertEquals(exported, preview)
 
@@ -109,7 +110,9 @@ class SiteBackupRoundTripTest {
             assertEquals(16L, dao.currentBalance(id, first.id))
             assertTrue(dao.readSiteHistory(id).isEmpty())
 
-            val outcome = manager.restoreBackup(uri, phrase.copyOf(), preview, "استعادة")
+            assertTrue(runCatching { manager.restoreLegacyBackup(uri, phrase.copyOf(), preview, confirmed = false) }.isFailure)
+            assertEquals(16L, dao.currentBalance(id, first.id))
+            val outcome = manager.restoreLegacyBackup(uri, phrase.copyOf(), preview, confirmed = true)
             assertEquals(preview.manifest.backupId, outcome.restoredBackupId)
             assertEquals(preview.manifest.tableCounts, outcome.restoredRecords)
             assertTrue(outcome.restartRequired)
@@ -128,6 +131,7 @@ class SiteBackupRoundTripTest {
                     java.io.DataInputStream(it).readFully(bytes)
                     String(bytes, Charsets.US_ASCII)
                 })
+                assertEquals(BackupKind.PORTABLE, LegacyBackupAccess.detect(app, portableUri))
                 val portablePreview = manager.inspectBackup(portableUri)
                 assertEquals(portableExport, portablePreview)
                 assertTrue(runCatching { manager.inspectBackup(uri) }.isFailure)
