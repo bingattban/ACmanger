@@ -32,7 +32,6 @@ class DriveBackupClient(private val context: Context) {
         private const val API = "https://www.googleapis.com/drive/v3/files"
         private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
         private const val MAX_BYTES = BackupArchiveFormat.MAX_DATABASE_BYTES + 32L * 1024L * 1024L
-        private val namePattern = Regex("Najim_[0-9]{8}_[0-9]{6}_[a-f0-9]{8}\\.njbak")
         private val idPattern = Regex("[A-Za-z0-9_-]{5,256}")
     }
 
@@ -70,7 +69,7 @@ class DriveBackupClient(private val context: Context) {
                     val file = files.getJSONObject(i)
                     val name = file.optString("name")
                     val id = file.optString("id")
-                    if (namePattern.matches(name) && idPattern.matches(id)) {
+                    if (BackupRetentionPolicy.isBackupName(name) && idPattern.matches(id)) {
                         all += DriveBackupVersion(id, name, file.optLong("size"), file.optString("createdTime"))
                     }
                 }
@@ -84,7 +83,10 @@ class DriveBackupClient(private val context: Context) {
     /** Resumable HTTPS upload streams the portable archive, not plaintext SQLite. */
     suspend fun upload(token: String, archive: File, filename: String): DriveBackupVersion =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            require(namePattern.matches(filename) && archive.isFile)
+            require(BackupRetentionPolicy.isMarkedPortable(filename) && archive.isFile)
+            require(archive.inputStream().use { LegacyBackupAccess.detect(it) } == BackupKind.PORTABLE) {
+                "لا يمكن رفع نسخة غير محمولة باسم الصيغة الجديدة"
+            }
             require(archive.length() in 1..MAX_BYTES)
             val metadata = JSONObject().apply {
                 put("name", filename)
@@ -123,14 +125,14 @@ class DriveBackupClient(private val context: Context) {
             } finally { send.disconnect() }
         }
 
-    /** Prune only app-owned, successfully uploaded archive versions. Keep >= 2. */
+    /** Prune only newly marked portable versions; preserve all unmarked backups. Keep >= 2. */
     suspend fun prune(token: String, keep: Int): Int =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             require(keep in 2..20) { "عدد النسخ المحفوظة غير صحيح" }
             val all = list(token)
-            val obsolete = all.drop(keep)
+            val obsolete = BackupRetentionPolicy.cleanupCandidates(all, keep)
             obsolete.forEach { version ->
-                require(idPattern.matches(version.id) && namePattern.matches(version.name))
+                require(idPattern.matches(version.id) && BackupRetentionPolicy.isMarkedPortable(version.name))
                 val conn = connection("$API/${version.id}", token, "DELETE")
                 try {
                     require(conn.responseCode == 204) {
@@ -144,7 +146,7 @@ class DriveBackupClient(private val context: Context) {
     /** Limit remote response size, and never trust the remote filename or path. */
     suspend fun download(token: String, backup: DriveBackupVersion): File =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            require(idPattern.matches(backup.id) && namePattern.matches(backup.name))
+            require(idPattern.matches(backup.id) && BackupRetentionPolicy.isBackupName(backup.name))
             val dir = File(context.cacheDir, "drive_backups").apply { require(isDirectory || mkdirs()) }
             val temporary = File.createTempFile("download_", ".njbak", dir)
             val conn = connection("$API/${backup.id}?alt=media", token, "GET")
