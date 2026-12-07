@@ -40,6 +40,11 @@ for name in ['ui/home/HomeScreen.kt', 'ui/home/CustomerDetailsScreen.kt', 'ui/se
 backup_ui = read('ui/settings/BackupSettingsSection.kt')
 assert 'requirePhrase' not in backup_ui and 'restoreAnswer' not in backup_ui
 assert 'local.restoreBackup(requireNotNull(pendingUri), ready, confirmed = true)' in backup_ui
+assert 'LegacyBackupAccess.detect(context, uri)' in backup_ui
+assert 'LegacyBackupAccess.savedCredential(context)' in backup_ui
+assert 'if (legacyRequired)' in backup_ui and 'local.restoreLegacyBackup(' in backup_ui
+assert 'local.createBackup(uri)' in backup_ui
+assert 'record.delete()' not in read('backup/BackupScheduler.kt')
 assert 'drive.list(access)' in backup_ui and 'verifyConnection' in backup_ui
 assert 'val feedback = issue ?: notice' in backup_ui
 assert 'TRANSIENT_FEEDBACK_MILLIS' not in backup_ui
