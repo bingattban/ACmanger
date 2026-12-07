@@ -56,18 +56,18 @@ class SettingsStore(context: Context) {
 
     /** An allow-listed snapshot for authenticated portable backups. */
     suspend fun portableSnapshot(): ByteArray =
-        PortableSettingsCodec.encode(settings.first())
+        PortableSettingsCodec.encode(settings.first().copy(alerts = DebtAlertOptions()))
 
     /** One atomic DataStore edit. OS notification permission is device-specific. */
     suspend fun restorePortable(raw: ByteArray) {
         val portable = PortableSettingsCodec.decode(raw)
         store.edit {
             it[Keys.HEADER] = portable.businessHeader
-            it[Keys.ALERT_DEBT] = portable.alerts.debtEnabled
-            it[Keys.ALERT_MINIMUM] = portable.alerts.minimumDebtMinor
-            it[Keys.ALERT_DELAY] = portable.alerts.settlementDelayEnabled
-            it[Keys.ALERT_DAYS] = portable.alerts.overdueAfterDays
-            // Require fresh explicit user opt-in on the receiving device.
+            it[Keys.ALERT_DEBT] = false
+            it[Keys.ALERT_MINIMUM] = DebtAlertOptions().minimumDebtMinor
+            it[Keys.ALERT_DELAY] = false
+            it[Keys.ALERT_DAYS] = DebtAlertOptions().overdueAfterDays
+            // Retired alerts must never be re-enabled by a historical backup.
             it[Keys.ALERT_SYSTEM] = false
         }
     }

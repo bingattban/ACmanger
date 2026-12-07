@@ -100,20 +100,19 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
     val activity = remember(context) { context.hostActivity() }
     val container = remember(applicationContext) { AppContainer.getInstance(applicationContext) }
 
-    // Legacy alert migration is independent of the accounting database. Never
-    // launch it on the UI thread, and re-check if the saved setting changes.
+    // Retired work is canceled even when the previous preferences were already off.
     LaunchedEffect(applicationContext, settings.alerts) {
-        if (settings.alerts != DebtAlertOptions()) {
-            try {
-                withContext(Dispatchers.IO) {
+        try {
+            withContext(Dispatchers.IO) {
+                LocalAlertCoordinator(applicationContext).retire()
+                if (settings.alerts != DebtAlertOptions()) {
                     settingsStore.updateAlerts(DebtAlertOptions())
-                    LocalAlertCoordinator(applicationContext).reconcile(DebtAlertOptions())
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                Log.w(DATABASE_STARTUP_TAG, "Legacy alert cleanup failed", failure)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(DATABASE_STARTUP_TAG, "Legacy alert cleanup failed", failure)
         }
     }
 

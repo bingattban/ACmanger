@@ -42,7 +42,7 @@ internal class AccountingTestFixture(firstPrice: Long = 180L) {
     val customer = CustomerEntity("customer-a", "محل أ", "تريم", null, createdAtEpochMillis = 1L)
     val p200 = PackageEntity("p200", "باقة 200", "200", 200, firstPrice, 0x112233, createdAtEpochMillis = 1L)
     val p500 = PackageEntity("p500", "باقة 500", "500", 500, 450, 0x334455, createdAtEpochMillis = 1L)
-    val initial = PackageEntity("initial", "باقة افتتاح الدين", "initial", 900, 200, 0x556677, createdAtEpochMillis = 1L)
+    val initial = PackageEntity("initial", "باقة اختبار الرصيد السابق", "initial", 900, 200, 0x556677, createdAtEpochMillis = 1L)
 
     suspend fun seed() {
         db.customerDao().insert(customer)

@@ -49,7 +49,7 @@ fun SettlementDialog(
     customerName: String,
     customerLocation: String,
     packages: List<HomePackageBalance>,
-    previousDebtMinor: Long,
+    ledgerSnapshotMinor: Long,
     busy: Boolean,
     error: String?,
     previewSettlement: (SettlementRequest) -> CalculatedSettlement,
@@ -94,7 +94,7 @@ fun SettlementDialog(
                     expectedPackage = row.toSnapshot()
                 )
             },
-            expectedPreviousDebtMinor = previousDebtMinor,
+            expectedPreviousDebtMinor = ledgerSnapshotMinor,
             singlePaymentMinor = payment,
             paymentMethod = PaymentMethod.UNSPECIFIED,
             paymentNote = null,
@@ -196,17 +196,11 @@ fun SettlementDialog(
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("ملخص المحاسبة قبل التأكيد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                                 Text("الكروت المباعة: ${total.lines.sumOf { it.sold }}", color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                Text("مستحق البيع الجديد: ${total.newAmountDue.minorUnits}", color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                Text("الدين السابق: ${total.previousDebt.minorUnits}", color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                Text("إجمالي الدين بعد المحاسبة: ${total.endingDebt.minorUnits}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                Text("إجمالي مبلغ المحاسبة: ${total.newAmountDue.minorUnits}", color = MaterialTheme.colorScheme.onSecondaryContainer)
                             }
                         }
                     }
-                    Text(
-                        "هذه العملية لحساب المبيعات فقط، ولا تسجل سدادًا ماليًا؛ تسديد الدين يتم من خيار الدفع المستقل.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
 
                     previewError?.let {
                         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {

@@ -320,7 +320,7 @@ class AccountingRepositoryImpl(
             SettlementMode.ALL -> {
                 require(request.selectedPackageId == null)
                 require(positive.isNotEmpty()) {
-                    "No cards; use standalone debt payment"
+                    "لا توجد كروت متاحة للمحاسبة"
                 }
                 positive
             }
@@ -357,7 +357,7 @@ class AccountingRepositoryImpl(
         val debt = db.financialDao().currentDebt(customer.id)
 
         require(debt == request.expectedPreviousDebtMinor) {
-            "Previous debt changed"
+            "تغيرت بيانات المحاسبة؛ أعد فتح نافذة المحاسبة"
         }
 
         val calculated = AccountingRules.calculateSettlement(
