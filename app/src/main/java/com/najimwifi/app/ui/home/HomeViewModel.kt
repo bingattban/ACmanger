@@ -57,7 +57,7 @@ data class HomeUiState(
 
 data class CustomerDetailsUiState(
     val customer: Customer? = null,
-    val debtMinor: Long = 0L,
+    internal val ledgerSnapshotMinor: Long = 0L,
     val packages: List<HomePackageBalance> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null
@@ -244,10 +244,10 @@ class HomeViewModel(
                 database.financialDao()
                     .observeDebt(customerId),
                 packageBalances
-            ) { customer, debt, packages ->
+            ) { customer, ledgerSnapshot, packages ->
                 CustomerDetailsUiState(
                     customer = customer?.toDomain(),
-                    debtMinor = checkedBalance(debt),
+                    ledgerSnapshotMinor = checkedBalance(ledgerSnapshot),
                     packages = packages,
                     loading = false
                 )
