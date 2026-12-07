@@ -142,6 +142,8 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
 
     fun updateSchedule(enabled: Boolean) {
         if (busy || authorizing) return
+        issue = null
+        notice = null
         if (!enabled) {
             try {
                 scheduler.disable()
@@ -275,6 +277,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                                 authorizing = false
                                 token = null
                                 authIssue = authorization.describeError(error)
+                                issue = authIssue
                                 NajimDiagnostics.driveAuthorization("failed", googleCode = authorization.statusCode(error))
                             }
                     },
@@ -373,7 +376,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                     Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text("الحجم: ${item.size} بايت | ${item.createdTime}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(
-                        enabled = !busy, 
+                        enabled = !busy && !authorizing && token != null, 
                         onClick = {
                             task("تنزيل وفحص نسخة Google Drive") {
                                 clearPending()
@@ -402,7 +405,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 Text(if (currentStatus.enabled) "الحالة: مفعّل" else "الحالة: متوقف", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { scheduleExpanded = !scheduleExpanded }) { Icon(Icons.Rounded.ExpandMore, contentDescription = "إظهار خيارات الجدولة") }
-            Switch(checked = currentStatus.enabled, enabled = !busy, onCheckedChange = ::updateSchedule)
+            Switch(checked = currentStatus.enabled, enabled = !busy && !authorizing, onCheckedChange = ::updateSchedule)
         }
         
         AnimatedVisibility(visible = scheduleExpanded) {
@@ -439,14 +442,14 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         
         TextButton(onClick = { currentStatus = scheduler.status() }) { Text("تحديث حالة آخر نسخة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
         
-        if (token != null) Text("حالة الاتصال: متصل بـ Google Drive", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+        if (token != null) Text("آخر تحقق: اتصال ناجح بـ Google Drive", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         if (restartNeeded) { Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) { Text("نجحت الاستعادة. أغلق التطبيق وافتحه مجددًا لتحديث جميع الشاشات.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium) } }
     }
 
     preview?.let { ready ->
         AlertDialog(
             onDismissRequest = { if (!busy) clearPending() },
-            title = { Text("معاينة النسخة قبل استبدال البيانات", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) },
+            title = { Text("تم فحص النسخة بنجاح — معاينة الاسترداد", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -483,7 +486,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     val feedback = issue ?: notice
-    if (feedback != null && !busy) {
+    if (feedback != null && !busy && !authorizing) {
         AlertDialog(
             onDismissRequest = { issue = null; notice = null },
             title = { Text(if (issue != null) "فشلت العملية" else "نتيجة العملية", fontWeight = FontWeight.Bold) },
