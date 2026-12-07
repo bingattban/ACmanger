@@ -32,23 +32,8 @@ jobs:
               ET.parse(path)
           assert pathlib.Path('gradle/wrapper/gradle-wrapper.jar').is_file()
           PY
-      - uses: android-actions/setup-android@v3
-      - name: Prepare Android SDK 36
-        run: |
-          set -euo pipefail
-          sdk="${ANDROID_HOME:?Android SDK missing}"
-          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$manager" ]]; then manager="$(command -v sdkmanager)"; fi
-          packages=()
-          [[ -s "$sdk/platforms/android-36/android.jar" ]] || packages+=('platforms;android-36')
-          [[ -x "$sdk/build-tools/36.0.0/apksigner" && -x "$sdk/build-tools/36.0.0/aapt2" ]] || packages+=('build-tools;36.0.0')
-          if (( ${#packages[@]} )); then
-            (set +o pipefail; yes | "$manager" --licenses >/dev/null)
-            "$manager" --install "${packages[@]}"
-          fi
-          test -s "$sdk/platforms/android-36/android.jar"
-          test -x "$sdk/build-tools/36.0.0/apksigner"
-          test -x "$sdk/build-tools/36.0.0/aapt2"
+      - name: Prepare and validate hosted Android SDK
+        run: bash ci/prepare-android-sdk.sh
       - name: Lint and unit test tasks
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest
   release:
@@ -62,23 +47,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-      - name: Prepare Android SDK 36
-        run: |
-          set -euo pipefail
-          sdk="${ANDROID_HOME:?Android SDK missing}"
-          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$manager" ]]; then manager="$(command -v sdkmanager)"; fi
-          packages=()
-          [[ -s "$sdk/platforms/android-36/android.jar" ]] || packages+=('platforms;android-36')
-          [[ -x "$sdk/build-tools/36.0.0/apksigner" && -x "$sdk/build-tools/36.0.0/aapt2" ]] || packages+=('build-tools;36.0.0')
-          if (( ${#packages[@]} )); then
-            (set +o pipefail; yes | "$manager" --licenses >/dev/null)
-            "$manager" --install "${packages[@]}"
-          fi
-          test -s "$sdk/platforms/android-36/android.jar"
-          test -x "$sdk/build-tools/36.0.0/apksigner"
-          test -x "$sdk/build-tools/36.0.0/aapt2"
+      - name: Prepare and validate hosted Android SDK
+        run: bash ci/prepare-android-sdk.sh
       - name: Tests before APK packaging
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest
       - name: Build debug APK
