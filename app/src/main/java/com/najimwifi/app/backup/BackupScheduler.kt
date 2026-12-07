@@ -60,7 +60,7 @@ class BackupScheduler(context: Context) {
                 .putBoolean("cleanup_approved", allowCleanup).apply()
             recordStatus(
                 "النسخ ${if (weekly) "الأسبوعي" else "اليومي"} مفعّل؛ " +
-                    if (allowCleanup) "تم السماح بالاحتفاظ بآخر $keep نسخ" 
+                    if (allowCleanup) "الاحتفاظ بآخر $keep نسخ جديدة؛ النسخ السابقة محمية" 
                     else "لن تُحذف أي نسخة قديمة تلقائيًا"
             )
         } catch (e: Exception) {
