@@ -1,23 +1,19 @@
 package com.najimwifi.app.backup
 
 import android.content.Context
-import android.util.AtomicFile
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** Scheduled portable backups require fresh owner opt-in after format migration. */
 class BackupScheduler(context: Context) {
     companion object {
         private const val WORK = "najim_wifi_encrypted_drive_daily"
-        private const val FILE = "najim_scheduled_backup_phrase_v1.bin"
     }
     private val app = context.applicationContext
-    private val record = AtomicFile(File(app.noBackupFilesDir, FILE))
     private val prefs = app.getSharedPreferences("najim_backup_job_status_v1", Context.MODE_PRIVATE)
 
     data class JobStatus(
@@ -49,7 +45,6 @@ class BackupScheduler(context: Context) {
 
     fun enable(weekly: Boolean, keep: Int, allowCleanup: Boolean = false) {
         configureHistory(keep)
-        record.delete()
         try {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -83,7 +78,6 @@ class BackupScheduler(context: Context) {
 
     fun disable() {
         WorkManager.getInstance(app).cancelUniqueWork(WORK)
-        record.delete()
         prefs.edit().putBoolean("enabled", false)
             .putBoolean("cleanup_approved", false).apply()
         recordStatus("النسخ المجدول متوقف؛ النسخ السابقة في Drive لم تُحذف")

@@ -44,6 +44,13 @@ class SiteBackupRoundTripTest {
             listOf("-wal", "-shm", "-journal").none { File(databaseFile.path + it).exists() }) {
             "Existing data detected; refusing to run backup acceptance test"
         }
+        val legacyAlias = "najim_scheduled_backup_phrase_v1"
+        val legacyRecord = android.util.AtomicFile(File(app.noBackupFilesDir, "$legacyAlias.bin"))
+        val legacyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        require(!legacyStore.containsAlias(legacyAlias) && !legacyRecord.baseFile.exists() &&
+            !File(legacyRecord.baseFile.path + ".bak").exists() && !File(legacyRecord.baseFile.path + ".new").exists()) {
+            "Existing legacy recovery material detected; refusing fresh emulator test"
+        }
         val backupFile = File.createTempFile("site_roundtrip_", ".njbak", app.cacheDir)
         val phrase = "CI isolated backup acceptance 2026".toCharArray()
         val initialSettings = SettingsStore(app).portableSnapshot()
@@ -92,7 +99,29 @@ class SiteBackupRoundTripTest {
                 java.io.DataInputStream(it).readFully(bytes)
                 String(bytes, Charsets.US_ASCII)
             })
-            val preview = manager.inspectBackup(uri, phrase.copyOf())
+            assertEquals(BackupKind.LEGACY_ENCRYPTED, LegacyBackupAccess.detect(app, uri))
+            assertNull(LegacyBackupAccess.savedCredential(app))
+            val legacyKey = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+                init(android.security.keystore.KeyGenParameterSpec.Builder(legacyAlias,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build())
+            }.generateKey()
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, legacyKey)
+            val raw = String(phrase).toByteArray(Charsets.UTF_8)
+            val protectedRecord = try { byteArrayOf(1) + cipher.iv + cipher.doFinal(raw) }
+                finally { raw.fill(0) }
+            val out = legacyRecord.startWrite()
+            try { out.write(protectedRecord); legacyRecord.finishWrite(out) }
+            catch (failure: Exception) { legacyRecord.failWrite(out); throw failure }
+            finally { protectedRecord.fill(0) }
+            val recovered = requireNotNull(LegacyBackupAccess.savedCredential(app))
+            val preview = try {
+                assertTrue(phrase.contentEquals(recovered))
+                manager.inspectBackup(uri, recovered)
+            } finally { recovered.fill('\u0000') }
             assertEquals(exported, preview)
 
             // Make subsequent changes that must disappear when restoring this snapshot.
@@ -104,12 +133,14 @@ class SiteBackupRoundTripTest {
             assertEquals(16L, dao.currentBalance(id, first.id))
             assertEquals(3L, dao.currentBalance(id, second.id))
             assertTrue(runCatching {
-                manager.restoreBackup(uri, "wrong backup phrase 2026".toCharArray(), preview, "استعادة")
+                manager.restoreLegacyBackup(uri, "wrong backup phrase 2026".toCharArray(), preview, confirmed = true)
             }.isFailure)
             assertEquals(16L, dao.currentBalance(id, first.id))
             assertTrue(dao.readSiteHistory(id).isEmpty())
 
-            val outcome = manager.restoreBackup(uri, phrase.copyOf(), preview, "استعادة")
+            assertTrue(runCatching { manager.restoreLegacyBackup(uri, phrase.copyOf(), preview, confirmed = false) }.isFailure)
+            assertEquals(16L, dao.currentBalance(id, first.id))
+            val outcome = manager.restoreLegacyBackup(uri, phrase.copyOf(), preview, confirmed = true)
             assertEquals(preview.manifest.backupId, outcome.restoredBackupId)
             assertEquals(preview.manifest.tableCounts, outcome.restoredRecords)
             assertTrue(outcome.restartRequired)
@@ -128,6 +159,7 @@ class SiteBackupRoundTripTest {
                     java.io.DataInputStream(it).readFully(bytes)
                     String(bytes, Charsets.US_ASCII)
                 })
+                assertEquals(BackupKind.PORTABLE, LegacyBackupAccess.detect(app, portableUri))
                 val portablePreview = manager.inspectBackup(portableUri)
                 assertEquals(portableExport, portablePreview)
                 assertTrue(runCatching { manager.inspectBackup(uri) }.isFailure)
@@ -186,6 +218,8 @@ class SiteBackupRoundTripTest {
         } finally {
             opened?.close()
             phrase.fill('\u0000')
+            legacyRecord.delete()
+            if (legacyStore.containsAlias(legacyAlias)) legacyStore.deleteEntry(legacyAlias)
             backupFile.delete()
             // All paths below were absent before this opt-in, fresh emulator test.
             app.deleteDatabase(EncryptedDatabaseSupport.DATABASE_NAME)

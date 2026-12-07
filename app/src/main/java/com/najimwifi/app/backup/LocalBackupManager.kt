@@ -37,7 +37,7 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
     suspend fun inspectBackup(source: Uri): BackupPreview =
         mutex.withLock { importer.preview(source, null) }
 
-    // Legacy compatibility for regression tests only; no UI or worker calls these.
+    // Legacy export is retained for regression tests; production exports are passwordless.
     internal suspend fun createBackup(destination: Uri, recoveryPhrase: CharArray): BackupPreview =
         mutex.withLock { exporter.export(destination, recoveryPhrase) }
 
@@ -54,8 +54,8 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
         return restoreBackupInternal(source, null, approvedPreview)
     }
 
-    internal suspend fun restoreBackup(source: Uri, recoveryPhrase: CharArray, approvedPreview: BackupPreview, explicitConfirmation: String): RestoreOutcome {
-        require(explicitConfirmation == "استعادة") { "يتطلب استبدال البيانات موافقة صريحة" }
+    internal suspend fun restoreLegacyBackup(source: Uri, recoveryPhrase: CharArray, approvedPreview: BackupPreview, confirmed: Boolean): RestoreOutcome {
+        require(confirmed) { "يتطلب استبدال البيانات تأكيد المستخدم" }
         return restoreBackupInternal(source, recoveryPhrase, approvedPreview)
     }
 
@@ -86,12 +86,7 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
                     "rescue_${UUID.randomUUID()}.njbak"
                 )
                 try {
-                    if (recoveryPhrase != null) {
-                        FileOutputStream(rescue).use { output ->
-                            exporter.exportTo(output, recoveryPhrase)
-                            output.fd.sync()
-                        }
-                    } else {
+                    run {
                         val privateTemp = File.createTempFile("rescue_plain_", ".tmp", rescueDir)
                         try {
                             FileOutputStream(privateTemp).use { exporter.exportTo(it, null); it.fd.sync() }
@@ -118,9 +113,7 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
                             settingsStore.restorePortable(prepared.portableSettings)
                         } catch (settingsFailure: Exception) {
                             try {
-                                val original = if (recoveryPhrase != null) {
-                                    importer.openAndVerify(Uri.fromFile(rescue), recoveryPhrase)
-                                } else {
+                                val original = run {
                                     val privateTemp = File.createTempFile("rescue_read_", ".tmp", rescueDir)
                                     try {
                                         MigrationRescueCipher.decrypt(rescue, privateTemp, rescueKey())

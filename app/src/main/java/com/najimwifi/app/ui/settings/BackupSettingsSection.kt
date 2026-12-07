@@ -42,6 +42,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +59,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.backup.BackupPreview
+import com.najimwifi.app.backup.BackupKind
+import com.najimwifi.app.backup.LegacyBackupAccess
 import com.najimwifi.app.backup.BackupScheduler
 import com.najimwifi.app.backup.DriveAuthorization
 import com.najimwifi.app.backup.DriveBackupClient
@@ -100,6 +104,9 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
     var pendingTemp by remember { mutableStateOf<File?>(null) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
+    var legacyRequired by remember { mutableStateOf(false) }
+    var legacyInput by remember { mutableStateOf("") }
+    var legacyKey by remember { mutableStateOf<CharArray?>(null) }
     var restartNeeded by remember { mutableStateOf(false) }
 
     fun task(action: String = "العملية", success: String? = null, work: suspend () -> Unit) {
@@ -179,10 +186,42 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     fun clearPending() {
+        legacyRequired = false
+        legacyInput = ""
+        legacyKey?.fill('\u0000')
+        legacyKey = null
         preview = null
         pendingUri = null
         pendingTemp?.delete()
         pendingTemp = null
+    }
+
+    suspend fun inspectSelected(uri: Uri) {
+        when (LegacyBackupAccess.detect(context, uri)) {
+            BackupKind.PORTABLE -> {
+                val inspected = local.inspectBackup(uri)
+                pendingUri = uri
+                preview = inspected
+            }
+            BackupKind.LEGACY_ENCRYPTED -> {
+                pendingUri = uri
+                val saved = LegacyBackupAccess.savedCredential(context)
+                if (saved != null) {
+                    try {
+                        val inspected = local.inspectBackup(uri, saved)
+                        legacyKey = saved.copyOf()
+                        preview = inspected
+                        return
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // A prior schedule may have used another credential.
+                        // Never treat this as successful validation.
+                    } finally { saved.fill('\u0000') }
+                }
+                legacyRequired = true
+            }
+        }
     }
 
     val authorizeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { outcome: ActivityResult ->
@@ -224,13 +263,11 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     val openLocal = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) task("فحص النسخة المحلية") {
             clearPending()
-            val inspected = local.inspectBackup(uri)
-            pendingUri = uri
-            preview = inspected
+            inspectSelected(uri)
         } else notice = "أُلغي اختيار النسخة؛ لم تتغير البيانات"
     }
 
-    DisposableEffect(Unit) { onDispose { pendingTemp?.delete() } }
+    DisposableEffect(Unit) { onDispose { legacyKey?.fill('\u0000'); pendingTemp?.delete() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -383,10 +420,8 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                                 val file = drive.download(requireNotNull(token), item)
                                 try {
                                     val uri = Uri.fromFile(file)
-                                    val inspected = local.inspectBackup(uri)
+                                    inspectSelected(uri)
                                     pendingTemp = file
-                                    pendingUri = uri
-                                    preview = inspected
                                 } catch (error: Exception) {
                                     file.delete()
                                     throw error
@@ -446,6 +481,46 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         if (restartNeeded) { Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) { Text("نجحت الاستعادة. أغلق التطبيق وافتحه مجددًا لتحديث جميع الشاشات.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium) } }
     }
 
+    if (legacyRequired) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) clearPending() },
+            title = { Text("نسخة قديمة مشفرة", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("لم يتوفر مفتاح صالح محفوظ على هذا الجهاز. أدخل العبارة الأصلية لهذه النسخة القديمة فقط. النسخ الجديدة لا تحتاج إليها.")
+                    OutlinedTextField(
+                        value = legacyInput,
+                        onValueChange = { legacyInput = it.take(256) },
+                        enabled = !busy,
+                        singleLine = true,
+                        label = { Text("العبارة الأصلية للنسخة القديمة") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && legacyInput.isNotEmpty(), onClick = {
+                    val entered = legacyInput.toCharArray()
+                    legacyInput = ""
+                    task("فتح النسخة القديمة") {
+                        try {
+                            val inspected = local.inspectBackup(requireNotNull(pendingUri), entered)
+                            legacyKey = entered.copyOf()
+                            legacyRequired = false
+                            preview = inspected
+                        } finally { entered.fill('\u0000') }
+                    }
+                }) { Text("فتح النسخة") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = {
+                clearPending()
+                notice = "أُلغي الاسترداد؛ لم تتغير البيانات"
+            }) { Text("إلغاء") } }
+        )
+    }
+
     preview?.let { ready ->
         AlertDialog(
             onDismissRequest = { if (!busy) clearPending() },
@@ -472,7 +547,11 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                     enabled = !busy,
                     onClick = {
                         task("استرداد النسخة") {
-                            val result = local.restoreBackup(requireNotNull(pendingUri), ready, confirmed = true)
+                            val secret = legacyKey?.copyOf()
+                            val result = try {
+                                if (secret == null) local.restoreBackup(requireNotNull(pendingUri), ready, confirmed = true)
+                                else local.restoreLegacyBackup(requireNotNull(pendingUri), secret, ready, confirmed = true)
+                            } finally { secret?.fill('\u0000') }
                             restartNeeded = result.restartRequired
                             clearPending()
                             notice = "تم استرداد البيانات بنجاح وحفظ نسخة إنقاذ مشفرة. أغلق التطبيق وافتحه مجددًا."
@@ -497,6 +576,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
 }
 
 private fun backupFailureMessage(error: Exception): String = when (error) {
+    is javax.crypto.AEADBadTagException -> "تعذر فك تشفير النسخة القديمة؛ العبارة غير صحيحة أو الملف تالف."
     is java.net.UnknownHostException -> "تعذر الوصول إلى السيرفر. تحقق من اتصال الإنترنت."
     is java.net.SocketTimeoutException -> "انتهت مهلة الاتصال بالسيرفر. أعد المحاولة."
     is java.net.ConnectException -> "تعذر الاتصال بالسيرفر. أعد المحاولة."
