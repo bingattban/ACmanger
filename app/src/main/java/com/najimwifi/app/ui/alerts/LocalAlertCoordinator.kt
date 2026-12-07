@@ -105,7 +105,18 @@ class LocalAlertCoordinator(context: Context) {
             .setAutoCancel(true)
             .apply { if (pending != null) setContentIntent(pending) }
             .build()
-        manager.notify(NOTIFICATION_ID, notice)
+        // Check at the actual publish point too: permission can change after the
+        // initial check. Keep legacy alerts opt-in and do not request permission here.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            manager.notify(NOTIFICATION_ID, notice)
+        } catch (_: SecurityException) {
+            // Permission may be revoked between the check and the platform call.
+            // Do not retry or modify accounting data for a denied notification.
+        }
     }
 
     class LocalFinancialAlertWorker(

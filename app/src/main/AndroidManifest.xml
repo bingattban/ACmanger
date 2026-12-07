@@ -4,6 +4,8 @@
     <!-- Necessary for owner-approved Google Drive backups; no storage permission. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Optional legacy local notifications; no automatic permission request. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"

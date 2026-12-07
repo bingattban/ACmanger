@@ -40,6 +40,25 @@ jobs:
         run: bash ci/prepare-android-sdk.sh
       - name: Lint and unit test tasks
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+      - name: Show complete lint diagnostics on failure
+        if: failure()
+        run: |
+          if [[ -d app/build ]]; then
+            while IFS= read -r -d '' report; do
+              printf '\n--- %s ---\n' "$report"
+              grep -n -A 4 -B 1 'Error:' "$report" || true
+            done < <(find app/build -type f -name 'lint-results*.txt' -print0)
+          fi
+      - name: Upload verification reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports-${{ github.job }}
+          path: |
+            app/build/reports/lint-results*
+            app/build/intermediates/lint_intermediate_text_report/**/*.txt
+            app/build/test-results/**/*.xml
+          if-no-files-found: ignore
   release:
     name: Android Release
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -59,6 +78,25 @@ jobs:
         run: bash ci/prepare-android-sdk.sh
       - name: Tests before APK packaging
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest
+      - name: Show complete lint diagnostics on failure
+        if: failure()
+        run: |
+          if [[ -d app/build ]]; then
+            while IFS= read -r -d '' report; do
+              printf '\n--- %s ---\n' "$report"
+              grep -n -A 4 -B 1 'Error:' "$report" || true
+            done < <(find app/build -type f -name 'lint-results*.txt' -print0)
+          fi
+      - name: Upload verification reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports-${{ github.job }}
+          path: |
+            app/build/reports/lint-results*
+            app/build/intermediates/lint_intermediate_text_report/**/*.txt
+            app/build/test-results/**/*.xml
+          if-no-files-found: ignore
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
       - name: Build owner-signed release APK
