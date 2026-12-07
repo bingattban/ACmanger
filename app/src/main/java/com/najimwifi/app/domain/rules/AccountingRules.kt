@@ -81,7 +81,7 @@ object AccountingRules {
         }
 
         require(eligible.isNotEmpty()) {
-            "No cards to settle; use independent debt payment"
+            "لا توجد كروت متاحة للمحاسبة"
         }
 
         require(
