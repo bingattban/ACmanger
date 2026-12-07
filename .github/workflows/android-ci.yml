@@ -1,0 +1,60 @@
+name: Android CI
+on:
+  push:
+    branches: [main, 'import/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    name: Android Core
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check source and signing safety
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, xml.etree.ElementTree as ET
+          tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+          for path in filter(None, tracked):
+              p = pathlib.PurePosixPath(path)
+              assert p.suffix.lower() not in {'.jks', '.keystore', '.p12', '.pfx'}, path
+              assert p.name not in {'release.properties', 'keystore.properties', 'key.properties', 'local.properties'}, path
+              assert not set(p.parts) & {'build', '.gradle', '.cg'}, path
+          for path in pathlib.Path('app/src/main').rglob('*.xml'):
+              ET.parse(path)
+          assert pathlib.Path('gradle/wrapper/gradle-wrapper.jar').is_file()
+          PY
+      - name: Install SDK 36
+        run: sdkmanager 'platforms;android-36'
+      - name: Lint and unit test tasks
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest
+  release:
+    name: Android Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install SDK 36
+        run: sdkmanager 'platforms;android-36'
+      - name: Tests before APK packaging
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest
+      - name: Build debug and unsigned release APKs
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks-debug-and-unsigned-release
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
