@@ -45,6 +45,8 @@ assert 'LegacyBackupAccess.savedCredential(context)' in backup_ui
 assert 'if (legacyRequired)' in backup_ui and 'local.restoreLegacyBackup(' in backup_ui
 assert 'local.createBackup(uri)' in backup_ui
 assert 'record.delete()' not in read('backup/BackupScheduler.kt')
+assert 'BackupRetentionPolicy.cleanupCandidates(all, keep)' in read('backup/DriveBackupClient.kt')
+assert '_portable.njbak' in backup_ui and '_portable.njbak' in read('backup/BackupWorker.kt')
 assert 'drive.list(access)' in backup_ui and 'verifyConnection' in backup_ui
 assert 'val feedback = issue ?: notice' in backup_ui
 assert 'TRANSIENT_FEEDBACK_MILLIS' not in backup_ui
