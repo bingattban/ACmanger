@@ -21,6 +21,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import com.najimwifi.app.domain.model.SiteHistoryRemoval
+import com.najimwifi.app.domain.model.historyKey
+import com.najimwifi.app.domain.model.siteDay
 
 private val historyDate = DateTimeFormatter.ofPattern("EEEE yyyy/MM/dd HH:mm", Locale.forLanguageTag("ar"))
     .withZone(ZoneId.of("Asia/Aden"))
@@ -37,13 +43,48 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
             failure = "تعذر قراءة سجل العمليات"
         }.collect { rows = it; failure = null }
     }
-    BackHandler(enabled = packageId != null) { packageId = null }
+    var selectedDays by remember(customerId, packageId) { mutableStateOf<Set<LocalDate>>(emptySet()) }
+    var pending by remember(customerId) { mutableStateOf<SiteHistoryRemoval?>(null) }
+    var busy by remember(customerId) { mutableStateOf(false) }
+    var feedback by remember(customerId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    BackHandler(enabled = busy || packageId != null) { if (!busy) packageId = null }
     val selected = details.packages.firstOrNull { it.pkg.id == packageId }
     val visible = remember(rows, packageId) {
         rows.orEmpty().filter { packageId == null || it.packageId == packageId }
     }
     val totals = remember(visible) { runCatching { siteHistoryTotals(visible) }.getOrNull() }
     val scroll = rememberScrollState()
+    val selectedRows = visible.filter { it.siteDay() in selectedDays }
+    pending?.let { request ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) pending = null },
+            title = { Text(if (request.packageId == null) "تصفية السجل" else "حذف الأيام المحددة") },
+            text = { Text("سيتم حذف ${request.expectedKeys.size} عملية من سجل العرض وإعادة حساب العدادات. لن تتغير الأرصدة الحالية أو القيود المالية الأصلية.") },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    if (!busy) {
+                        busy = true
+                        scope.launch {
+                            try {
+                                viewModel.removeSiteHistory(customerId, request)
+                                selectedDays = emptySet()
+                                feedback = "تم تحديث السجل بنجاح"
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                feedback = error.message ?: "تعذر تحديث السجل"
+                            } finally {
+                                busy = false
+                                pending = null
+                            }
+                        }
+                    }
+                }) { Text(if (busy) "جارٍ الحفظ" else "تأكيد") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null }) { Text("إلغاء") } }
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 16.dp),
@@ -56,7 +97,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                TextButton(onClick = { if (packageId != null) packageId = null else onBack() }) { Text("رجوع") }
+                TextButton(enabled = !busy, onClick = { if (packageId != null) packageId = null else onBack() }) { Text("رجوع") }
             }
         }
         if (failure != null || details.error != null || totals == null) {
@@ -67,7 +108,20 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
             item { Text("الموقع غير موجود") }
         } else {
             item { HistoryCounters(totals) }
+            feedback?.let { message ->
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(message, Modifier.weight(1f))
+                        TextButton(onClick = { feedback = null }) { Text("إغلاق") }
+                    }
+                }
+            }
             if (packageId == null) {
+                item {
+                    OutlinedButton(enabled = visible.isNotEmpty() && !busy, onClick = {
+                        pending = SiteHistoryRemoval(null, emptySet(), visible.map { it.historyKey() }.toSet())
+                    }, modifier = Modifier.fillMaxWidth()) { Text("تصفية السجل", color = MaterialTheme.colorScheme.error) }
+                }
                 items(details.packages.chunked(3)) { group ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                         group.forEach { entry ->
@@ -84,13 +138,30 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                 if (visible.isEmpty()) item { Text("لا توجد عمليات لهذه الباقة") }
                 else {
                     item {
-                        Row(Modifier.horizontalScroll(scroll)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("الأيام المحددة: ${selectedDays.size}", Modifier.weight(1f))
+                            TextButton(enabled = selectedRows.isNotEmpty() && !busy, onClick = {
+                                val id = packageId ?: return@TextButton
+                                pending = SiteHistoryRemoval(id, selectedDays, selectedRows.map { it.historyKey() }.toSet())
+                            }) { Text("حذف المحدد", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                    item {
+                        Row(Modifier.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                            Text("تحديد اليوم", Modifier.width(80.dp).padding(8.dp))
                             listOf("اليوم والتاريخ", "نوع العملية", "عدد الكروت", "الكروت المتبقية", "المبلغ المستحق")
                                 .forEachIndexed { i, title -> HistoryCell(title, i, true) }
                         }
                     }
                     items(visible, key = { it.operation + ":" + it.rowId }) { row ->
-                        Row(Modifier.horizontalScroll(scroll)) {
+                        Row(Modifier.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                            val day = row.siteDay()
+                            Box(Modifier.width(80.dp), contentAlignment = Alignment.Center) {
+                                Checkbox(
+                                    checked = day in selectedDays, enabled = !busy,
+                                    onCheckedChange = { checked -> selectedDays = if (checked) selectedDays + day else selectedDays - day }
+                                )
+                            }
                             HistoryCell(historyDate.format(Instant.ofEpochMilli(row.occurredAt)), 0)
                             HistoryCell(if (row.operation == "DELIVERY") "إضافة" else "محاسبة", 1)
                             HistoryCell(row.quantity.toString(), 2)

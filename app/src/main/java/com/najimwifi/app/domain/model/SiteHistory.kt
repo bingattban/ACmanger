@@ -1,5 +1,9 @@
 package com.najimwifi.app.domain.model
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
 /** A display projection, not a new ledger or a balance mutation. */
 data class SiteHistoryRow(
     val rowId: String,
@@ -30,3 +34,24 @@ fun siteHistoryTotals(rows: Iterable<SiteHistoryRow>): SiteHistoryTotals =
             else -> error("Unsupported history operation")
         }
     }
+
+/** Days are always interpreted in the same timezone as the visible table. */
+fun SiteHistoryRow.siteDay(): LocalDate =
+    Instant.ofEpochMilli(occurredAt).atZone(ZoneId.of("Asia/Aden")).toLocalDate()
+
+fun SiteHistoryRow.historyKey(): String = "$operation:$rowId"
+
+/** null package means the entire site; otherwise only the selected package/days. */
+data class SiteHistoryRemoval(
+    val packageId: String?,
+    val days: Set<LocalDate>,
+    val expectedKeys: Set<String>
+) {
+    init {
+        require(expectedKeys.isNotEmpty())
+        require(if (packageId == null) days.isEmpty() else packageId.isNotBlank() && days.isNotEmpty())
+    }
+
+    fun matching(rows: List<SiteHistoryRow>): List<SiteHistoryRow> =
+        rows.filter { packageId == null || (it.packageId == packageId && it.siteDay() in days) }
+}
