@@ -543,7 +543,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                         androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text("جارٍ استرداد البيانات...")
                     }
-                    Text(if (ready.includesPreferences) "تحتوي النسخة على اسم المنشأة وإعدادات التنبيهات. إشعارات الهاتف تحتاج موافقة جديدة بعد الاستعادة." else "نسخة قديمة: تحتوي على قاعدة البيانات فقط؛ ستبقى إعدادات هذا الجهاز دون تغيير.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (ready.includesPreferences) "تحتوي النسخة على اسم المنشأة وإعدادات متوافقة مع هذا الإصدار." else "نسخة قديمة: تحتوي على قاعدة البيانات فقط؛ ستبقى إعدادات هذا الجهاز دون تغيير.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {
                         Text("ستُستبدل بيانات المشروع الحالية بالكامل. تُنشأ نسخة إنقاذ مشفرة أولًا. لن تتغير كلمة دخول التطبيق أو مفتاح SQLCipher أو صلاحيات Google. قد تتطلب الإعدادات إعادة فتح التطبيق لتحديث الواجهات.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
                     }
