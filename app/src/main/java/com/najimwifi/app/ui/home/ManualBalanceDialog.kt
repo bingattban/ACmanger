@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -50,10 +51,10 @@ fun ManualBalanceDialog(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(increase, { increase = asciiNumberInput(it); decrease = ""; operationId = UUID.randomUUID().toString() },
-                        modifier = Modifier.weight(1f), placeholder = { Text("زيادة") },
+                        modifier = Modifier.weight(1f).testTag("site-manual-increase"), placeholder = { Text("زيادة") },
                         enabled = editable && allowIncrease, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(decrease, { decrease = asciiNumberInput(it); increase = ""; operationId = UUID.randomUUID().toString() },
-                        modifier = Modifier.weight(1f), placeholder = { Text("نقصان") },
+                        modifier = Modifier.weight(1f).testTag("site-manual-decrease"), placeholder = { Text("نقصان") },
                         enabled = editable, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
                 if (result != null) Text("العدد بعد التعديل: $result", fontWeight = FontWeight.Bold)
