@@ -11,12 +11,14 @@ required = {
     "com.najimwifi.app.backup.EncryptedDatabaseTest",
     "com.najimwifi.app.backup.SiteBackupRoundTripTest",
     "com.najimwifi.app.ui.SiteComposeInteractionTest",
+    "com.najimwifi.app.ui.BackupFeedbackInteractionTest",
 }
 required_ui_methods = {
     "siteActionsAndHistoryRemovalThroughRealCompose",
     "deliverySingleAndAllSettlementThroughRealCompose",
 }
 seen_ui_methods = set()
+seen_backup_feedback = False
 seen = set()
 count = 0
 for report in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
@@ -27,6 +29,8 @@ for report in Path("app/build/outputs/androidTest-results/connected").rglob("*.x
         name = case.get("classname")
         if name == "com.najimwifi.app.ui.SiteComposeInteractionTest":
             seen_ui_methods.add(case.get("name"))
+        if name == "com.najimwifi.app.ui.BackupFeedbackInteractionTest" and case.get("name") == "successAndFailureRemainUntilAcknowledged":
+            seen_backup_feedback = True
         if name in required:
             seen.add(name)
             count += 1
@@ -36,4 +40,6 @@ if missing:
 missing_ui = required_ui_methods - seen_ui_methods
 if missing_ui:
     raise SystemExit(f"Missing executed Compose acceptance methods: {sorted(missing_ui)}")
+if not seen_backup_feedback:
+    raise SystemExit("Missing executed backup feedback interaction test")
 print(f"PASS: {count} device test cases across {len(seen)} required classes.")
