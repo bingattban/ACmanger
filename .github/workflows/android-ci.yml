@@ -11,7 +11,7 @@ jobs:
   core:
     name: Android Core
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -40,6 +40,35 @@ jobs:
         run: bash ci/prepare-android-sdk.sh
       - name: Lint and unit test tasks
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+      - name: Enable hardware acceleration for Android emulator
+        run: |
+          test -e /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Execute site accounting integration tests on Android 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: >-
+            ./gradlew --no-daemon :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.najimwifi.app.data.SiteHistoryArchiveTest,com.najimwifi.app.data.ManualBalanceTransactionTest,com.najimwifi.app.data.SiteWorkflowIntegrationTest,com.najimwifi.app.backup.BackupLedgerInvariantTest,com.najimwifi.app.backup.EncryptedDatabaseTest
+      - name: Verify executed instrumentation reports
+        run: python3 ci/verify-instrumentation-results.py
+      - name: Preserve Android integration reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-integration-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: ignore
       - name: Show complete lint diagnostics on failure
         if: failure()
         run: |
