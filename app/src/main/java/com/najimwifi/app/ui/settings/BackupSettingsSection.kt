@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.backup.BackupPreview
+import com.najimwifi.app.backup.BackupRetentionPolicy
 import com.najimwifi.app.backup.BackupKind
 import com.najimwifi.app.backup.LegacyBackupAccess
 import com.najimwifi.app.backup.BackupScheduler
@@ -166,7 +167,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             currentStatus = scheduler.status()
             scheduleExpanded = true
             issue = null
-            notice = if (allowCleanup) "تم تفعيل النسخ مع موافقة حذف الأقدم" else "تم تفعيل النسخ دون حذف الإصدارات القديمة"
+            notice = if (allowCleanup) "تم تفعيل النسخ؛ التنظيف يقتصر على الصيغة الجديدة" else "تم تفعيل النسخ دون حذف الإصدارات القديمة"
         } catch (failure: Exception) { issue = failure.message ?: "تعذر تفعيل النسخ المجدول" }
     }
 
@@ -377,7 +378,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                     try {
                         local.createBackup(Uri.fromFile(archive))
                         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
-                        val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}.njbak"
+                        val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}_portable.njbak"
                         drive.upload(access, archive, name)
                         notice = if (allowCleanup) {
                             runCatching { drive.prune(access, retention) }.fold(
@@ -411,6 +412,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(if (BackupRetentionPolicy.isMarkedPortable(item.name)) "نسخة جديدة — دون عبارة" else "نسخة سابقة — محمية من التنظيف التلقائي", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("الحجم: ${item.size} بايت | ${item.createdTime}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(
                         enabled = !busy && !authorizing && token != null, 
@@ -461,7 +463,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Checkbox(checked = allowCleanup, onCheckedChange = null)
-                    Text("أوافق على حذف الإصدارات الأقدم نهائيًا بعد نجاح الرفع؛ تبقى آخر $retention نسخ في Drive", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text("أوافق على تنظيف النسخ الجديدة فقط بعد نجاح الرفع، مع إبقاء آخر $retention نسخ جديدة. جميع النسخ السابقة محمية.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (currentStatus.enabled && (allowCleanup != currentStatus.allowCleanup || retention != currentStatus.keep || weekly != currentStatus.weekly)) {
                     Text("توجد تغييرات غير محفوظة في إعدادات الجدولة.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -554,7 +556,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                             } finally { secret?.fill('\u0000') }
                             restartNeeded = result.restartRequired
                             clearPending()
-                            notice = "تم استرداد البيانات بنجاح وحفظ نسخة إنقاذ مشفرة. أغلق التطبيق وافتحه مجددًا."
+                            notice = "تم استرداد البيانات بنجاح وحفظ نسخة إنقاذ مشفرة. أغلق التطبيق وافتحه مجددًا، ثم صدّر نسخة جديدة دون عبارة."
                         }
                     }
                 ) { Text("تأكيد الاستعادة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
