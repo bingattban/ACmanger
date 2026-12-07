@@ -1,0 +1,54 @@
+package com.najimwifi.app
+
+import android.app.Activity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.WindowInsetsControllerCompat
+import com.najimwifi.app.data.settings.AppearanceMode
+import com.najimwifi.app.data.settings.SettingsStore
+import com.najimwifi.app.ui.navigation.RootNavGraph
+import com.najimwifi.app.ui.theme.NajimWifiTheme
+
+@Composable
+fun NajimWifiApp() {
+    val hostActivity = LocalContext.current as? Activity
+    val context = LocalContext.current.applicationContext
+    val settingsStore = remember(context) { SettingsStore(context) }
+    val preferences by settingsStore.settings.collectAsState(initial = null)
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        val currentAppearance = preferences?.appearance ?: AppearanceMode.SYSTEM
+        NajimWifiTheme(appearance = currentAppearance) {
+            val dark = when (currentAppearance) {
+                AppearanceMode.DARK -> true
+                AppearanceMode.LIGHT -> false
+                AppearanceMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            // Theme changes only update Compose. Updating a launcher alias while
+            // this Activity is visible can make some launchers close the task.
+            // MainActivity defers the icon change until the app leaves the screen.
+            SideEffect {
+                hostActivity?.let { activity ->
+                    val controller = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+                    controller.isAppearanceLightStatusBars = !dark
+                    controller.isAppearanceLightNavigationBars = !dark
+                }
+            }
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                // Wait for preferences to load: no onboarding flash or duplicate datastore collectors.
+                preferences?.let { RootNavGraph(settings = it, settingsStore = settingsStore) }
+            }
+        }
+    }
+}
