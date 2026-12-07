@@ -59,11 +59,6 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
         return restoreBackupInternal(source, recoveryPhrase, approvedPreview)
     }
 
-    internal suspend fun restoreBackup(source: Uri, recoveryPhrase: CharArray, approvedPreview: BackupPreview, explicitConfirmation: String): RestoreOutcome {
-        require(explicitConfirmation == "استعادة") { "يتطلب استبدال البيانات موافقة صريحة" }
-        return restoreBackupInternal(source, recoveryPhrase, approvedPreview)
-    }
-
     private suspend fun restoreBackupInternal(
         source: Uri,
         recoveryPhrase: CharArray?,
