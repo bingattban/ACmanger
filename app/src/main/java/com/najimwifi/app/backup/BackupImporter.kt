@@ -25,26 +25,26 @@ class BackupImporter(
     private val context: Context,
     private val validator: RestoreValidator
 ) {
-    suspend fun preview(source: Uri, recoveryPhrase: CharArray): BackupPreview =
+    suspend fun preview(source: Uri, recoveryPhrase: CharArray?): BackupPreview =
         withContext(Dispatchers.IO) {
             openAndVerify(source, recoveryPhrase).let { prepared ->
                 try { prepared.preview } finally { prepared.file.delete() }
             }
         }
 
-    internal fun openAndVerify(source: Uri, phrase: CharArray): PreparedRestore {
+    internal fun openAndVerify(source: Uri, phrase: CharArray?): PreparedRestore {
         val stream = context.contentResolver.openInputStream(source)
             ?: error("تعذر فتح النسخة الاحتياطية")
         return stream.use { unpack(it, phrase) }
     }
 
-    private fun unpack(source: InputStream, phrase: CharArray): PreparedRestore {
+    private fun unpack(source: InputStream, phrase: CharArray?): PreparedRestore {
         val folder = File(context.noBackupFilesDir, "najim_backup_staging")
         require(folder.isDirectory || folder.mkdirs())
         val staging = File.createTempFile("import_", ".sqlite", folder)
         try {
             var settingsPayload: ByteArray? = null
-            val manifest = BackupEncryption.decrypt(source, phrase) { plaintext ->
+            val readZip: (InputStream) -> BackupManifest = { plaintext ->
                 val zip = ZipInputStream(plaintext)
                 val first = zip.nextEntry
                     ?: error("وصف النسخة الاحتياطية غير موجود")
@@ -114,6 +114,8 @@ class BackupImporter(
                 // central directory and verify its authenticated terminal tag.
                 parsed
             }
+            val manifest = if (phrase == null) PortableBackupEnvelope.read(source, folder, readZip)
+                else BackupEncryption.decrypt(source, phrase, readZip)
             val verified = validator.verify(staging, manifest)
             return PreparedRestore(
                 staging, BackupArchiveFormat.preview(manifest), verified, settingsPayload
