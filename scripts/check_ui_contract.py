@@ -42,7 +42,9 @@ assert 'requirePhrase' not in backup_ui and 'restoreAnswer' not in backup_ui
 assert 'local.restoreBackup(requireNotNull(pendingUri), ready, confirmed = true)' in backup_ui
 assert 'LegacyBackupAccess.detect(context, uri)' in backup_ui
 assert 'LegacyBackupAccess.savedCredential(context)' in backup_ui
-assert 'if (legacyRequired)' in backup_ui and 'local.restoreLegacyBackup(' in backup_ui
+assert 'BackupDialogRoute.LEGACY' in backup_ui and 'local.restoreLegacyBackup(' in backup_ui
+assert 'BackupFeedbackDialog(feedback, issue != null' in backup_ui
+assert 'BackupDialogRoute.PREVIEW' in backup_ui and 'BackupDialogRoute.FEEDBACK' in backup_ui
 assert 'local.createBackup(uri)' in backup_ui
 assert 'record.delete()' not in read('backup/BackupScheduler.kt')
 assert 'BackupRetentionPolicy.cleanupCandidates(all, keep)' in read('backup/DriveBackupClient.kt')
