@@ -77,7 +77,7 @@ class SiteComposeInteractionTest {
         siteHistoryTotals(fixture.db.cardMovementDao().readSiteHistory(fixture.customer.id))
     }
 
-    @Test fun siteActionsAndHistoryRemovalThroughRealCompose() {
+    private fun mountSite() {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 NajimWifiTheme {
@@ -92,6 +92,10 @@ class SiteComposeInteractionTest {
                 }
             }
         }
+    }
+
+    @Test fun siteActionsAndHistoryRemovalThroughRealCompose() {
+        mountSite()
         val packageA = hasText(fixture.p200.name) and hasClickAction()
         await(packageA and hasText("10"))
         clickText(fixture.p200.name)
@@ -153,5 +157,83 @@ class SiteComposeInteractionTest {
         assertEquals(15L, runBlocking { fixture.cards(fixture.p200) })
         assertEquals(4L, runBlocking { fixture.cards(fixture.p500) })
         assertEquals(900L, runBlocking { fixture.debt() })
+    }
+
+    private fun awaitBalance(packageName: String, quantity: Long) {
+        await(hasText(packageName) and hasClickAction() and hasText(quantity.toString()))
+    }
+
+    private fun dismissSuccess() {
+        // The production success dialog can also dismiss itself after three seconds.
+        if (compose.onAllNodes(hasText("حسنًا") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) {
+            clickText("حسنًا")
+        }
+    }
+
+    private fun assertLedger(a: Long, b: Long, debt: Long, expected: SiteHistoryTotals) {
+        assertEquals(a, runBlocking { fixture.cards(fixture.p200) })
+        assertEquals(b, runBlocking { fixture.cards(fixture.p500) })
+        assertEquals(debt, runBlocking { fixture.debt() })
+        assertEquals(expected, totals())
+    }
+
+    @Test fun deliverySingleAndAllSettlementThroughRealCompose() {
+        mountSite()
+        awaitBalance(fixture.p200.name, 10)
+        awaitBalance(fixture.p500.name, 4)
+
+        // Click the second package to prove preselection does not default to the first.
+        clickText(fixture.p500.name)
+        clickText("الإضافة")
+        await(hasText("الرصيد الحالي للعميل: 4 كرت"))
+        compose.onNodeWithText("تأكيد الإضافة").assertIsNotEnabled()
+        val quantity = compose.onNodeWithTag("site-delivery-quantity")
+        quantity.performScrollTo().performTextInput("٣")
+        compose.onNodeWithText("الرصيد المتوقع بعد الإضافة: 7 كرت").assertExists()
+        clickText("تأكيد الإضافة")
+        awaitBalance(fixture.p500.name, 7)
+        dismissSuccess()
+        assertLedger(10, 7, 900, SiteHistoryTotals(19, 2, 900))
+
+        clickText(fixture.p500.name)
+        clickText("المحاسبة")
+        await(hasText("محاسبة العميل"))
+        compose.onNodeWithTag("site-settlement-remaining-${fixture.p200.id}").assertDoesNotExist()
+        val remainingB = compose.onNodeWithTag("site-settlement-remaining-${fixture.p500.id}")
+        remainingB.performScrollTo().performTextInput("8")
+        compose.onNodeWithText("تأكيد المحاسبة").assertIsNotEnabled()
+        remainingB.performTextReplacement("5")
+        compose.onNodeWithText("مستحق البيع الجديد: 900").assertExists()
+        compose.onNodeWithText("إجمالي الدين بعد المحاسبة: 1800").assertExists()
+        clickText("تأكيد المحاسبة")
+        awaitBalance(fixture.p500.name, 5)
+        dismissSuccess()
+        assertLedger(10, 5, 1800, SiteHistoryTotals(19, 4, 1800))
+
+        clickText(fixture.p200.name)
+        clickText("المحاسبة")
+        compose.onNodeWithText("محاسبة جميع الفئات").performScrollTo().performClick()
+        val allA = compose.onNodeWithTag("site-settlement-remaining-${fixture.p200.id}")
+        val allB = compose.onNodeWithTag("site-settlement-remaining-${fixture.p500.id}")
+        allA.performScrollTo().performTextInput("8")
+        compose.onNodeWithText("تأكيد المحاسبة").assertIsNotEnabled()
+        allB.performScrollTo().performTextInput("4")
+        compose.onNodeWithText("مستحق البيع الجديد: 810").assertExists()
+        compose.onNodeWithText("إجمالي الدين بعد المحاسبة: 2610").assertExists()
+        clickText("تأكيد المحاسبة")
+        awaitBalance(fixture.p200.name, 8)
+        awaitBalance(fixture.p500.name, 4)
+        dismissSuccess()
+        assertLedger(8, 4, 2610, SiteHistoryTotals(19, 7, 2610))
+
+        // Complete the other manual-adjustment direction through the real dialog.
+        clickText(fixture.p200.name)
+        clickText("تعديل")
+        compose.onNodeWithTag("site-manual-decrease").performTextInput("1")
+        compose.onNodeWithText("العدد بعد التعديل: 7").assertExists()
+        clickText("تأكيد")
+        awaitBalance(fixture.p200.name, 7)
+        dismissSuccess()
+        assertLedger(7, 4, 2610, SiteHistoryTotals(19, 7, 2610))
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -274,7 +275,7 @@ private fun SettlementPackageCountRow(
                     Text(if (invalid) "المتبقي يجب أن يكون بين 0 و${row.quantity}" else "عدد الكروت التي لم تُبع")
                 },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("site-settlement-remaining-${row.pkg.id}"),
                 shape = RoundedCornerShape(12.dp),
                 colors = softOutlinedTextFieldColors()
             )

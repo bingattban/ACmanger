@@ -12,6 +12,11 @@ required = {
     "com.najimwifi.app.backup.SiteBackupRoundTripTest",
     "com.najimwifi.app.ui.SiteComposeInteractionTest",
 }
+required_ui_methods = {
+    "siteActionsAndHistoryRemovalThroughRealCompose",
+    "deliverySingleAndAllSettlementThroughRealCompose",
+}
+seen_ui_methods = set()
 seen = set()
 count = 0
 for report in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
@@ -20,10 +25,15 @@ for report in Path("app/build/outputs/androidTest-results/connected").rglob("*.x
         if any(case.find(tag) is not None for tag in ("failure", "error", "skipped")):
             raise SystemExit(f"Instrumentation did not pass: {case.attrib}")
         name = case.get("classname")
+        if name == "com.najimwifi.app.ui.SiteComposeInteractionTest":
+            seen_ui_methods.add(case.get("name"))
         if name in required:
             seen.add(name)
             count += 1
 missing = required - seen
 if missing:
     raise SystemExit(f"Missing executed instrumentation classes: {sorted(missing)}")
+missing_ui = required_ui_methods - seen_ui_methods
+if missing_ui:
+    raise SystemExit(f"Missing executed Compose acceptance methods: {sorted(missing_ui)}")
 print(f"PASS: {count} device test cases across {len(seen)} required classes.")
