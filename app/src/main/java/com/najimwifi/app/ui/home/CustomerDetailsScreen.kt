@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +50,7 @@ fun CustomerDetailsScreen(
     customerId: String,
     onBack: () -> Unit,
     onOpenPackage: (String) -> Unit,
+    onOpenHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val detailsFlow = remember(viewModel, customerId) { viewModel.observeCustomerDetails(customerId) }
@@ -65,7 +70,11 @@ fun CustomerDetailsScreen(
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            StitchPageHeader(customer?.name ?: "العميل", onBack = onBack)
+            StitchPageHeader(customer?.name ?: "العميل", onBack = onBack, actions = {
+                IconButton(onClick = onOpenHistory, enabled = customer != null) {
+                    Icon(Icons.Rounded.History, contentDescription = "سجل عمليات الموقع")
+                }
+            })
             if (state.loading) {
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 32.dp),
