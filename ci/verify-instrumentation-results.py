@@ -10,6 +10,7 @@ required = {
     "com.najimwifi.app.backup.BackupLedgerInvariantTest",
     "com.najimwifi.app.backup.EncryptedDatabaseTest",
     "com.najimwifi.app.backup.SiteBackupRoundTripTest",
+    "com.najimwifi.app.ui.SiteComposeInteractionTest",
 }
 seen = set()
 count = 0
