@@ -483,7 +483,8 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         if (restartNeeded) { Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) { Text("نجحت الاستعادة. أغلق التطبيق وافتحه مجددًا لتحديث جميع الشاشات.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium) } }
     }
 
-    if (legacyRequired) {
+    val feedback = issue ?: notice
+    if (backupDialogRoute(legacyRequired, preview != null, feedback != null, busy, authorizing) == BackupDialogRoute.LEGACY) {
         AlertDialog(
             onDismissRequest = { if (!busy) clearPending() },
             title = { Text("نسخة قديمة مشفرة", fontWeight = FontWeight.Bold) },
@@ -523,7 +524,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         )
     }
 
-    preview?.let { ready ->
+    preview?.takeIf { backupDialogRoute(legacyRequired, true, feedback != null, busy, authorizing) == BackupDialogRoute.PREVIEW }?.let { ready ->
         AlertDialog(
             onDismissRequest = { if (!busy) clearPending() },
             title = { Text("تم فحص النسخة بنجاح — معاينة الاسترداد", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) },
@@ -537,6 +538,10 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                             Text("القيود: ${ready.totalFinancialEntries}", style = MaterialTheme.typography.bodyMedium)
                             Text("الحركات: ${ready.totalCardMovements} | المحاسبات: ${ready.totalSettlements}", style = MaterialTheme.typography.bodyMedium)
                         }
+                    }
+                    if (busy) {
+                        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("جارٍ استرداد البيانات...")
                     }
                     Text(if (ready.includesPreferences) "تحتوي النسخة على اسم المنشأة وإعدادات التنبيهات. إشعارات الهاتف تحتاج موافقة جديدة بعد الاستعادة." else "نسخة قديمة: تحتوي على قاعدة البيانات فقط؛ ستبقى إعدادات هذا الجهاز دون تغيير.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {
@@ -566,23 +571,8 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         )
     }
 
-    val feedback = issue ?: notice
-    if (feedback != null && !busy && !authorizing) {
-        AlertDialog(
-            onDismissRequest = { issue = null; notice = null },
-            title = { Text(if (issue != null) "فشلت العملية" else "نتيجة العملية", fontWeight = FontWeight.Bold) },
-            text = { Text(feedback, color = if (issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
-            confirmButton = { TextButton(onClick = { issue = null; notice = null }) { Text("حسنًا") } }
-        )
+    if (feedback != null && backupDialogRoute(legacyRequired, preview != null, true, busy, authorizing) == BackupDialogRoute.FEEDBACK) {
+        BackupFeedbackDialog(feedback, issue != null, onDismiss = { issue = null; notice = null })
     }
 }
 
-private fun backupFailureMessage(error: Exception): String = when (error) {
-    is javax.crypto.AEADBadTagException -> "تعذر فك تشفير النسخة القديمة؛ العبارة غير صحيحة أو الملف تالف."
-    is java.net.UnknownHostException -> "تعذر الوصول إلى السيرفر. تحقق من اتصال الإنترنت."
-    is java.net.SocketTimeoutException -> "انتهت مهلة الاتصال بالسيرفر. أعد المحاولة."
-    is java.net.ConnectException -> "تعذر الاتصال بالسيرفر. أعد المحاولة."
-    is java.io.EOFException -> "ملف النسخة ناقص أو تالف."
-    is java.io.IOException -> error.message ?: "تعذر قراءة الملف أو الاتصال بالسيرفر."
-    else -> error.message ?: "تعذر إكمال العملية. أعد المحاولة."
-}
