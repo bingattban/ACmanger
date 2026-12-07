@@ -186,6 +186,14 @@ class RestoreValidator {
                   OR orig.kind NOT IN ('DELIVERY','UNSOLD_RETURN','SETTLEMENT_SALE'))
             LIMIT 1
         """)
+        ensure("سجل عرض مؤرشف لا يطابق العملية الأصلية", """
+            SELECT m.recordId FROM archive_memberships m
+            WHERE (m.recordType = 'SITE_HISTORY_DELIVERY' AND NOT EXISTS
+                (SELECT 1 FROM card_movements c WHERE c.id = m.recordId AND c.kind = 'DELIVERY'))
+               OR (m.recordType = 'SITE_HISTORY_SETTLEMENT' AND NOT EXISTS
+                (SELECT 1 FROM settlement_lines l WHERE l.id = m.recordId))
+            LIMIT 1
+        """)
         ensure("عدد سجلات دفعة الأرشيف غير مطابق", """
             SELECT b.id FROM archive_batches b
             LEFT JOIN archive_memberships m ON m.archiveBatchId = b.id

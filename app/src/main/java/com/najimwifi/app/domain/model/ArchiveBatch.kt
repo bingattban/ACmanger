@@ -4,5 +4,7 @@ package com.najimwifi.app.domain.model
 enum class ArchivedRecordType {
     SETTLEMENT_GROUP,
     CARD_MOVEMENT,
-    FINANCIAL_ENTRY
+    FINANCIAL_ENTRY,
+    SITE_HISTORY_DELIVERY,
+    SITE_HISTORY_SETTLEMENT
 }
