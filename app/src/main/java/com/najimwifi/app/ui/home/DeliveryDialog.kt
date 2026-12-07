@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -194,7 +195,7 @@ fun DeliveryDialog(
                             Text(if (inputInvalid) "أدخل عددًا موجبًا ضمن الحدود المسموحة" else "يمكن إدخال الأرقام العربية أو الإنجليزية")
                         },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("site-delivery-quantity"),
                         shape = RoundedCornerShape(12.dp),
                         colors = softOutlinedTextFieldColors()
                     )
