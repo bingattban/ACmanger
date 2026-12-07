@@ -35,8 +35,14 @@ assert '(5f * 160f / 25.4f).dp' in settings
 assert '.offset(y = SettingsTitleDownOffset)' in header
 assert 'modifier = Modifier.weight(1f)' not in header
 assert 'const val TRANSIENT_FEEDBACK_MILLIS = 3_000L' in read('ui/common/UiFeedback.kt')
-for name in ['ui/home/HomeScreen.kt', 'ui/home/CustomerDetailsScreen.kt', 'ui/security/LoginScreen.kt', 'ui/settings/BackupSettingsSection.kt', 'MainActivity.kt']:
+for name in ['ui/home/HomeScreen.kt', 'ui/home/CustomerDetailsScreen.kt', 'ui/security/LoginScreen.kt', 'MainActivity.kt']:
     assert 'TRANSIENT_FEEDBACK_MILLIS' in read(name), name
+backup_ui = read('ui/settings/BackupSettingsSection.kt')
+assert 'requirePhrase' not in backup_ui and 'restoreAnswer' not in backup_ui
+assert 'local.restoreBackup(requireNotNull(pendingUri), ready, confirmed = true)' in backup_ui
+assert 'drive.list(access)' in backup_ui and 'verifyConnection' in backup_ui
+assert 'val feedback = issue ?: notice' in backup_ui
+assert 'TRANSIENT_FEEDBACK_MILLIS' not in backup_ui
 # The previous admin screen has been retired entirely; only the removal dialog remains.
 management_dir = src / 'ui/management'
 assert not (management_dir / 'ManagementScreen.kt').exists()
