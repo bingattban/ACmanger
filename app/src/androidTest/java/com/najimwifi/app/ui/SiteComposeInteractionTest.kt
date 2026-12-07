@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.najimwifi.app.data.AccountingTestFixture
 import com.najimwifi.app.data.repository.CatalogRepositoryImpl
 import com.najimwifi.app.domain.contract.SettlementCountInput
@@ -48,15 +49,15 @@ class SiteComposeInteractionTest {
                 listOf(SettlementCountInput(fixture.p500.id, 6, 4, fixture.snapshot(fixture.p500))),
                 0, 0, confirmed = true))
         }
-        compose.runOnIdle { vm = HomeViewModel(fixture.db, CatalogRepositoryImpl(fixture.db)) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm = HomeViewModel(fixture.db, CatalogRepositoryImpl(fixture.db)) }
     }
 
     @After fun teardown() {
-        compose.runOnIdle {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
             mounted.value = false
             if (::vm.isInitialized) vm.viewModelScope.cancel()
         }
-        compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         if (::fixture.isInitialized) fixture.close()
     }
 
@@ -117,8 +118,9 @@ class SiteComposeInteractionTest {
         compose.onNodeWithText("العدد بعد التعديل: 15").assertExists()
         clickText("تأكيد")
         await(packageA and hasText("15"))
-        compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodes(hasText("تمت زيادة عدد الكروت بنجاح")).fetchSemanticsNodes().isEmpty()
+        val feedback = hasText("تمت زيادة عدد الكروت بنجاح")
+        if (compose.onAllNodes(feedback).fetchSemanticsNodes().isNotEmpty()) {
+            clickText("حسنًا")
         }
         assertEquals(15L, runBlocking { fixture.cards(fixture.p200) })
         assertEquals(900L, runBlocking { fixture.debt() })
