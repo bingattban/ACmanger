@@ -21,6 +21,7 @@ import com.najimwifi.app.domain.model.ColumnValueType
 import com.najimwifi.app.domain.model.ConsignmentEffect
 import com.najimwifi.app.domain.model.Customer
 import com.najimwifi.app.domain.model.Package
+import com.najimwifi.app.domain.model.SiteHistoryRow
 import com.najimwifi.app.domain.rules.CalculatedSettlement
 import com.najimwifi.app.domain.service.SettlementService
 import java.util.concurrent.ConcurrentHashMap
@@ -202,6 +203,11 @@ class HomeViewModel(
         SharingStarted.WhileSubscribed(homeObserverStopTimeoutMs),
         HomeUiState()
     )
+
+    fun observeSiteHistory(customerId: String): kotlinx.coroutines.flow.Flow<List<SiteHistoryRow>> {
+        require(customerId.isNotBlank())
+        return database.cardMovementDao().observeSiteHistory(customerId).distinctUntilChanged()
+    }
 
     fun observeCustomerDetails(
         customerId: String

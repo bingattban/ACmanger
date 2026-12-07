@@ -54,6 +54,7 @@ import com.najimwifi.app.data.settings.SettingsStore
 import com.najimwifi.app.domain.service.DebtAlertOptions
 import com.najimwifi.app.security.LoginSessionManager
 import com.najimwifi.app.ui.alerts.LocalAlertCoordinator
+import com.najimwifi.app.ui.home.SiteHistoryScreen
 import com.najimwifi.app.ui.home.CustomerDetailsScreen
 import com.najimwifi.app.ui.home.HomeScreen
 import com.najimwifi.app.ui.home.HomeViewModel
@@ -69,6 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val HOME_CUSTOMER_ROUTE = "home/customer/{customerId}"
+private const val HOME_SITE_HISTORY_ROUTE = "home/customer/{customerId}/history"
 private const val HOME_PACKAGE_LEDGER_ROUTE = "home/customer/{customerId}/package/{packageId}"
 
 /** An opened database is required before creating accounting screens or querying Room. */
@@ -338,6 +340,11 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
                         pendingTabFrame = RootDestination.HOME.route to SystemClock.elapsedRealtime()
                         navController.popBackStack()
                     },
+                    onOpenHistory = {
+                        navController.navigate("home/customer/" + Uri.encode(customerId) + "/history") {
+                            launchSingleTop = true
+                        }
+                    },
                     onOpenPackage = { packageId ->
                         pendingTabFrame = HOME_PACKAGE_LEDGER_ROUTE to SystemClock.elapsedRealtime()
                         navController.navigate(
@@ -346,6 +353,16 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
                         ) { launchSingleTop = true }
                     }
                 )
+            }
+
+            composable(
+                route = HOME_SITE_HISTORY_ROUTE,
+                arguments = listOf(navArgument("customerId") { type = NavType.StringType })
+            ) { entry ->
+                val customerId = requireNotNull(entry.arguments?.getString("customerId"))
+                val homeOwner = remember(entry) { navController.getBackStackEntry(RootDestination.HOME.route) }
+                val homeViewModel: HomeViewModel = viewModel(viewModelStoreOwner = homeOwner, factory = screenFactory)
+                SiteHistoryScreen(homeViewModel, customerId, onBack = { navController.popBackStack() })
             }
 
             composable(
