@@ -1,0 +1,5 @@
+# Copy locally to release.properties; never commit the real file or key.
+storeFile=/absolute/path/to/owner-release.keystore
+storePassword=
+keyAlias=
+keyPassword=

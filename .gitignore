@@ -1,0 +1,32 @@
+# Gradle / Android generated output
+.gradle/
+**/build/
+.cg/
+.idea/
+*.iml
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+.navigation/
+bin/
+gen/
+out/
+*.apk
+*.aar
+*.aab
+*.ap_
+*.dex
+*.class
+*.log
+
+# Signing and other private configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+release.properties
+keystore.properties
+key.properties
+.env
+.env.*
