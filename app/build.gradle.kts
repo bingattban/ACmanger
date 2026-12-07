@@ -8,19 +8,27 @@ plugins {
 
 val keystorePropsFile = rootProject.file("release.properties")
 val keystoreProps = Properties()
-
-if (keystorePropsFile.exists()) {
-    keystoreProps.load(FileInputStream(keystorePropsFile))
+if (keystorePropsFile.isFile) {
+    FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
 }
-
-val hasValidSigningProps = keystorePropsFile.exists().also { exists ->
-    if (exists) {
-        FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
-    }
-}.let {
-    listOf("storeFile", "storePassword", 
-            "keyAlias", "keyPassword").all { key ->
-        keystoreProps[key] != null
+val signingEnv = mapOf(
+    "storeFile" to "ACM_SIGNING_STORE_FILE",
+    "storePassword" to "KEYSTORE_PASSWORD",
+    "keyAlias" to "KEY_ALIAS",
+    "keyPassword" to "KEY_PASSWORD"
+)
+val signingKeys = signingEnv.keys
+val environmentSigning = signingEnv.values.any { System.getenv(it) != null }
+val signingValues = signingKeys.associateWith { key ->
+    if (environmentSigning) System.getenv(signingEnv.getValue(key))
+    else keystoreProps.getProperty(key)
+}
+val hasValidSigningProps = signingValues.values.all { !it.isNullOrBlank() }
+val signingRequired = System.getenv("ACM_REQUIRE_SIGNING") == "true"
+if (environmentSigning || keystorePropsFile.exists() || signingRequired) {
+    check(hasValidSigningProps) { "Incomplete release signing configuration" }
+    check(rootProject.file(signingValues.getValue("storeFile")!!).isFile) {
+        "Release keystore file is missing"
     }
 }
 
@@ -37,10 +45,10 @@ android {
     signingConfigs {
         if (hasValidSigningProps) {
             create("release") {
-                storeFile = rootProject.file(keystoreProps["storeFile"] as String)
-                storePassword = keystoreProps["storePassword"] as String
-                keyAlias = keystoreProps["keyAlias"] as String
-                keyPassword = keystoreProps["keyPassword"] as String
+                storeFile = rootProject.file(signingValues.getValue("storeFile")!!)
+                storePassword = signingValues.getValue("storePassword")!!
+                keyAlias = signingValues.getValue("keyAlias")!!
+                keyPassword = signingValues.getValue("keyPassword")!!
             }
         }
     }

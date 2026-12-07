@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, 'import/**']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,7 +10,7 @@ permissions:
 jobs:
   core:
     name: Android Core
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -32,13 +32,29 @@ jobs:
               ET.parse(path)
           assert pathlib.Path('gradle/wrapper/gradle-wrapper.jar').is_file()
           PY
-      - name: Install SDK 36
-        run: sdkmanager 'platforms;android-36'
+      - uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK 36
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?Android SDK missing}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then manager="$(command -v sdkmanager)"; fi
+          packages=()
+          [[ -s "$sdk/platforms/android-36/android.jar" ]] || packages+=('platforms;android-36')
+          [[ -x "$sdk/build-tools/36.0.0/apksigner" && -x "$sdk/build-tools/36.0.0/aapt2" ]] || packages+=('build-tools;36.0.0')
+          if (( ${#packages[@]} )); then
+            (set +o pipefail; yes | "$manager" --licenses >/dev/null)
+            "$manager" --install "${packages[@]}"
+          fi
+          test -s "$sdk/platforms/android-36/android.jar"
+          test -x "$sdk/build-tools/36.0.0/apksigner"
+          test -x "$sdk/build-tools/36.0.0/aapt2"
       - name: Lint and unit test tasks
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest
   release:
     name: Android Release
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -46,15 +62,71 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install SDK 36
-        run: sdkmanager 'platforms;android-36'
+      - uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK 36
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?Android SDK missing}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then manager="$(command -v sdkmanager)"; fi
+          packages=()
+          [[ -s "$sdk/platforms/android-36/android.jar" ]] || packages+=('platforms;android-36')
+          [[ -x "$sdk/build-tools/36.0.0/apksigner" && -x "$sdk/build-tools/36.0.0/aapt2" ]] || packages+=('build-tools;36.0.0')
+          if (( ${#packages[@]} )); then
+            (set +o pipefail; yes | "$manager" --licenses >/dev/null)
+            "$manager" --install "${packages[@]}"
+          fi
+          test -s "$sdk/platforms/android-36/android.jar"
+          test -x "$sdk/build-tools/36.0.0/apksigner"
+          test -x "$sdk/build-tools/36.0.0/aapt2"
       - name: Tests before APK packaging
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest
-      - name: Build debug and unsigned release APKs
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
-      - name: Upload build outputs
+      - name: Build debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Build owner-signed release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ACM_REQUIRE_SIGNING: 'true'
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required signing secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          export ACM_SIGNING_STORE_FILE="$RUNNER_TEMP/acm-owner-release.keystore"
+          trap 'rm -f -- "$ACM_SIGNING_STORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ACM_SIGNING_STORE_FILE"
+          test -s "$ACM_SIGNING_STORE_FILE"
+          unset KEYSTORE_BASE64
+          expected="$(keytool -exportcert -alias "$KEY_ALIAS" -keystore "$ACM_SIGNING_STORE_FILE" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          ./gradlew --no-daemon :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/acm-signature.txt"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/acm-signature.txt" | tr 'A-F' 'a-f')"
+          [[ "$actual" == "$expected" ]] || { echo "::error::Release certificate does not match owner keystore"; exit 1; }
+          echo 'Owner release signature verified.'
+      - name: Collect APKs and SHA-256 checksums
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk artifacts/ACmanger-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk artifacts/ACmanger-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify artifacts/ACmanger-debug.apk
+          (cd artifacts && sha256sum *.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - name: Upload verified APKs
         uses: actions/upload-artifact@v4
         with:
-          name: android-apks-debug-and-unsigned-release
-          path: app/build/outputs/apk/**/*.apk
+          name: ACmanger-debug-and-owner-signed-release
+          path: artifacts/
           if-no-files-found: error
+      - name: Remove temporary signing file
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/acm-owner-release.keystore" "$RUNNER_TEMP/acm-signature.txt"
