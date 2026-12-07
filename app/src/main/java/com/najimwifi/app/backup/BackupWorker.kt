@@ -30,7 +30,7 @@ class BackupWorker(context: Context, params: WorkerParameters) :
             manager.createBackup(Uri.fromFile(buffer))
             val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
                 .withZone(ZoneOffset.UTC).format(Instant.now())
-            val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}.njbak"
+            val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}_portable.njbak"
             val client = DriveBackupClient(applicationContext)
             client.upload(token, buffer, name)
             // Read the latest owner consent *after* upload. Never delete by default.
@@ -39,8 +39,8 @@ class BackupWorker(context: Context, params: WorkerParameters) :
                     policy.enabled, policy.allowCleanup
                 )) {
                 runCatching { client.prune(token, policy.keep) }.fold(
-                    onSuccess = { "نُظّفت $it إصدارات قديمة وفق موافقة المالك" },
-                    onFailure = { "تعذر تنظيف الإصدارات القديمة؛ الرفع نفسه ناجح" }
+                    onSuccess = { "نُظّفت $it نسخة من الصيغة الجديدة فقط؛ النسخ السابقة محفوظة" },
+                    onFailure = { "تعذر تنظيف النسخ الجديدة؛ الرفع نفسه ناجح" }
                 )
             } else {
                 "لم تُحذف أي نسخة قديمة"
