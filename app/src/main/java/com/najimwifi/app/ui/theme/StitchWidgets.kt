@@ -1,5 +1,7 @@
 package com.najimwifi.app.ui.theme
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,8 +16,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,11 +34,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
-/**
- * Shared Compose primitives for NajimWifi app.
- * Following Material Design 3 guidelines with soft shadows and consistent spacing.
- */
+/** Shared RTL primitives with restrained surfaces and hairline borders. */
+@Composable
+fun najimCardBorder(alpha: Float = 0.75f): BorderStroke =
+    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha))
 
 // ===== Page Header =====
 @Composable
@@ -47,38 +52,26 @@ fun StitchPageHeader(
     actions: @Composable (() -> Unit)? = null
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp) // Minimum touch target
-                ) {
-                    Text(
-                        "←",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+        if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "رجوع",
+                    tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
         }
-        if (actions != null) {
-            actions()
-        }
+        Text(
+            text = westernDigits(title),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (actions != null) actions()
     }
 }
 
@@ -90,16 +83,17 @@ fun StitchTag(
     color: Color = MaterialTheme.colorScheme.primary,
     containerColor: Color? = null
 ) {
-    val bgColor = containerColor ?: color.copy(alpha = 0.12f)
+    val bgColor = containerColor ?: color.copy(alpha = 0.10f)
     Surface(
         modifier = modifier,
         color = bgColor,
-        shape = RoundedCornerShape(50) // Fully rounded pill
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.18f))
     ) {
         Text(
             westernDigits(text),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium.tabularNumbers(),
             color = color,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -108,24 +102,22 @@ fun StitchTag(
     }
 }
 
-// ===== Card Panel with Soft Shadow (NO BORDERS) =====
+// ===== Surface panel =====
 @Composable
 fun StitchPanel(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    ElevatedCard(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp), // Standard card radius
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp), // Soft shadow instead of border
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface // Pure white in light mode
-        )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = najimCardBorder(),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(20.dp), // Increased breathing room
+            Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             content()
@@ -146,25 +138,25 @@ fun StitchEmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 48.dp, horizontal = 24.dp),
+            .padding(vertical = 40.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Soft muted icon
         Box(
             modifier = Modifier
-                .size(80.dp)
+                .size(64.dp)
                 .background(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = CircleShape
-                ),
+                ).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(40.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                modifier = Modifier.size(30.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -211,13 +203,15 @@ fun StitchEmptyState(
 // ===== Text Field Colors =====
 @Composable
 fun softOutlinedTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
     focusedContainerColor = MaterialTheme.colorScheme.surface,
     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
     cursorColor = MaterialTheme.colorScheme.primary,
     focusedLabelColor = MaterialTheme.colorScheme.primary,
-    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
+    unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
 )
 
 // ===== Utility: Convert Arabic-Indic digits to Western =====
@@ -230,3 +224,11 @@ fun westernDigits(value: String): String = buildString(value.length) {
         })
     }
 }
+
+private val groupedNumberFormatter = ThreadLocal.withInitial {
+    DecimalFormat("#,###", DecimalFormatSymbols(Locale.US))
+}
+
+/** Western digits and grouping for integer counts and amounts. */
+fun formatGroupedNumber(value: Long): String =
+    groupedNumberFormatter.get()?.format(value) ?: value.toString()
