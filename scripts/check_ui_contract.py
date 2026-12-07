@@ -35,7 +35,7 @@ assert '(5f * 160f / 25.4f).dp' in settings
 assert '.offset(y = SettingsTitleDownOffset)' in header
 assert 'modifier = Modifier.weight(1f)' not in header
 assert 'const val TRANSIENT_FEEDBACK_MILLIS = 3_000L' in read('ui/common/UiFeedback.kt')
-for name in ['ui/home/HomeScreen.kt', 'ui/home/CustomerDetailsScreen.kt', 'ui/home/PackageLedgerScreen.kt', 'ui/security/LoginScreen.kt', 'ui/settings/BackupSettingsSection.kt', 'MainActivity.kt']:
+for name in ['ui/home/HomeScreen.kt', 'ui/home/CustomerDetailsScreen.kt', 'ui/security/LoginScreen.kt', 'ui/settings/BackupSettingsSection.kt', 'MainActivity.kt']:
     assert 'TRANSIENT_FEEDBACK_MILLIS' in read(name), name
 # The previous admin screen has been retired entirely; only the removal dialog remains.
 management_dir = src / 'ui/management'
@@ -78,7 +78,15 @@ assert 'fun homeObserverStarted(subscriptionNumber: Int)' in read('diagnostics/N
 # Customer and package-ledger streams remain short-lived to avoid background load.
 assert vm.count('SharingStarted.WhileSubscribed(5_000L)') == 2
 assert 'HOME_CUSTOMER_ROUTE to SystemClock.elapsedRealtime()' in nav
-assert 'HOME_PACKAGE_LEDGER_ROUTE to SystemClock.elapsedRealtime()' in nav
+assert 'HOME_SITE_HISTORY_ROUTE to SystemClock.elapsedRealtime()' in nav
+assert 'HOME_PACKAGE_LEDGER_ROUTE' not in nav and 'PackageLedgerScreen(' not in nav
+assert not (src / 'ui/home/PackageLedgerScreen.kt').exists()
+customer_details = read('ui/home/CustomerDetailsScreen.kt')
+assert 'onOpenPackage' not in customer_details and 'SimpleAction.CHOOSE' in customer_details
+assert 'ManualBalanceDialog(' in customer_details
+assert 'initialPackageId = chosen.pkg.id' in customer_details
+assert 'MANUAL_ADJUSTMENT' in read('data/repository/ManualBalanceRepository.kt')
+assert 'fun adjustedBalance(' in read('domain/model/ManualBalance.kt')
 assert 'section_diagnostics' in settings and 'DiagnosticsDialog(' in settings
 log_viewer = read('ui/settings/DiagnosticsDialog.kt')
 log_core = read('diagnostics/NajimDiagnostics.kt')

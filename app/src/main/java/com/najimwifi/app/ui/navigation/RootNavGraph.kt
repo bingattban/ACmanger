@@ -58,7 +58,6 @@ import com.najimwifi.app.ui.home.SiteHistoryScreen
 import com.najimwifi.app.ui.home.CustomerDetailsScreen
 import com.najimwifi.app.ui.home.HomeScreen
 import com.najimwifi.app.ui.home.HomeViewModel
-import com.najimwifi.app.ui.home.PackageLedgerScreen
 import com.najimwifi.app.ui.management.ManagementViewModel
 import com.najimwifi.app.ui.security.LoginScreen
 import com.najimwifi.app.ui.security.SecurityViewModel
@@ -71,7 +70,6 @@ import kotlinx.coroutines.withContext
 
 private const val HOME_CUSTOMER_ROUTE = "home/customer/{customerId}"
 private const val HOME_SITE_HISTORY_ROUTE = "home/customer/{customerId}/history"
-private const val HOME_PACKAGE_LEDGER_ROUTE = "home/customer/{customerId}/package/{packageId}"
 
 /** An opened database is required before creating accounting screens or querying Room. */
 private sealed interface DatabaseStartupState {
@@ -266,7 +264,7 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
                         RootDestination.HOME.route -> "الرئيسية"
                         RootDestination.SETTINGS.route -> "الإعدادات"
                         HOME_CUSTOMER_ROUTE -> "تفاصيل العميل"
-                        HOME_PACKAGE_LEDGER_ROUTE -> "تفاصيل الفئة"
+                        HOME_SITE_HISTORY_ROUTE -> "سجل الموقع"
                         else -> "شاشة أخرى"
                     }, elapsedMs
                 )
@@ -341,16 +339,10 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
                         navController.popBackStack()
                     },
                     onOpenHistory = {
+                        pendingTabFrame = HOME_SITE_HISTORY_ROUTE to SystemClock.elapsedRealtime()
                         navController.navigate("home/customer/" + Uri.encode(customerId) + "/history") {
                             launchSingleTop = true
                         }
-                    },
-                    onOpenPackage = { packageId ->
-                        pendingTabFrame = HOME_PACKAGE_LEDGER_ROUTE to SystemClock.elapsedRealtime()
-                        navController.navigate(
-                            "home/customer/" + Uri.encode(customerId) +
-                                "/package/" + Uri.encode(packageId)
-                        ) { launchSingleTop = true }
                     }
                 )
             }
@@ -365,32 +357,7 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
                 SiteHistoryScreen(homeViewModel, customerId, onBack = { navController.popBackStack() })
             }
 
-            composable(
-                route = HOME_PACKAGE_LEDGER_ROUTE,
-                arguments = listOf(
-                    navArgument("customerId") { type = NavType.StringType },
-                    navArgument("packageId") { type = NavType.StringType }
-                )
-            ) { entry ->
-                val customerId = requireNotNull(entry.arguments?.getString("customerId"))
-                val packageId = requireNotNull(entry.arguments?.getString("packageId"))
-                val homeOwner = remember(entry) {
-                    navController.getBackStackEntry(RootDestination.HOME.route)
-                }
-                val homeViewModel: HomeViewModel = viewModel(
-                    viewModelStoreOwner = homeOwner,
-                    factory = screenFactory
-                )
-                PackageLedgerScreen(
-                    viewModel = homeViewModel,
-                    customerId = customerId,
-                    packageId = packageId,
-                    onBack = {
-                        pendingTabFrame = HOME_CUSTOMER_ROUTE to SystemClock.elapsedRealtime()
-                        navController.popBackStack()
-                    }
-                )
-            }
+
         }
 }
 

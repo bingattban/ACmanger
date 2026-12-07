@@ -76,6 +76,9 @@ data class CardMovementEntity(
                 effect == ConsignmentEffect.DECREASE &&
                     settlementLineId == null && reversesMovementId == null
             )
+            CardMovementKind.MANUAL_ADJUSTMENT -> require(
+                settlementLineId == null && reversesMovementId == null
+            )
             CardMovementKind.CORRECTION -> require(
                 !reversesMovementId.isNullOrBlank() &&
                     !correctionReason.isNullOrBlank() && !authorizedBy.isNullOrBlank() &&
