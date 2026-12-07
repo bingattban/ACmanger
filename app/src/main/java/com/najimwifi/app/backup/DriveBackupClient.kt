@@ -10,7 +10,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** A versioned, encrypted backup in the invisible Drive appDataFolder. */
+internal class DriveHttpException(val status: Int) : IOException(when (status) {
+    401 -> "انتهت صلاحية الاتصال بحساب Google؛ أعد الاتصال."
+    403 -> "رفض Google الوصول. تحقق من الصلاحيات أو إعدادات الحساب."
+    404 -> "النسخة المطلوبة غير موجودة على السيرفر."
+    429 -> "طلبات كثيرة إلى السيرفر؛ أعد المحاولة لاحقًا."
+    in 500..599 -> "خدمة Google Drive غير متاحة مؤقتًا (HTTP $status)."
+    else -> "تعذر إكمال الطلب إلى Google Drive (HTTP $status)."
+})
+
+/** A versioned portable backup in the invisible Drive appDataFolder. */
 data class DriveBackupVersion(
     val id: String,
     val name: String,
@@ -40,8 +49,7 @@ class DriveBackupClient(private val context: Context) {
     private fun response(conn: HttpURLConnection, expected: Set<Int>): JSONObject {
         val code = conn.responseCode
         if (code !in expected) {
-            val message = conn.errorStream?.bufferedReader()?.use { it.readText().take(320) }
-            throw IOException("Drive HTTP $code: ${message ?: conn.responseMessage}")
+            throw DriveHttpException(code)
         }
         return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
     }
@@ -73,11 +81,11 @@ class DriveBackupClient(private val context: Context) {
             all.sortedByDescending { it.createdTime }
         }
 
-    /** Resumable HTTPS upload streams the encrypted archive, not plaintext SQLite. */
-    suspend fun upload(token: String, encrypted: File, filename: String): DriveBackupVersion =
+    /** Resumable HTTPS upload streams the portable archive, not plaintext SQLite. */
+    suspend fun upload(token: String, archive: File, filename: String): DriveBackupVersion =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            require(namePattern.matches(filename) && encrypted.isFile)
-            require(encrypted.length() in 1..MAX_BYTES)
+            require(namePattern.matches(filename) && archive.isFile)
+            require(archive.length() in 1..MAX_BYTES)
             val metadata = JSONObject().apply {
                 put("name", filename)
                 put("parents", org.json.JSONArray().put("appDataFolder"))
@@ -89,12 +97,10 @@ class DriveBackupClient(private val context: Context) {
                 init.doOutput = true
                 init.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 init.setRequestProperty("X-Upload-Content-Type", "application/octet-stream")
-                init.setRequestProperty("X-Upload-Content-Length", encrypted.length().toString())
+                init.setRequestProperty("X-Upload-Content-Length", archive.length().toString())
                 init.setFixedLengthStreamingMode(metadata.size)
                 init.outputStream.use { it.write(metadata) }
-                require(init.responseCode in 200..201) {
-                    "تعذر بدء رفع Drive: HTTP ${init.responseCode}"
-                }
+                if (init.responseCode !in 200..201) throw DriveHttpException(init.responseCode)
                 session = requireNotNull(init.getHeaderField("Location")) { "Drive لم يرد بجلسة رفع" }
                 val verified = Uri.parse(session)
                 require(verified.scheme == "https" && verified.host == "www.googleapis.com" &&
@@ -106,14 +112,14 @@ class DriveBackupClient(private val context: Context) {
             try {
                 send.doOutput = true
                 send.setRequestProperty("Content-Type", "application/octet-stream")
-                send.setFixedLengthStreamingMode(encrypted.length())
-                encrypted.inputStream().use { input ->
+                send.setFixedLengthStreamingMode(archive.length())
+                archive.inputStream().use { input ->
                     send.outputStream.use { output -> input.copyTo(output, 64 * 1024) }
                 }
                 val item = response(send, setOf(200, 201))
                 val id = item.getString("id")
                 require(idPattern.matches(id))
-                DriveBackupVersion(id, filename, encrypted.length(), item.optString("createdTime"))
+                DriveBackupVersion(id, filename, archive.length(), item.optString("createdTime"))
             } finally { send.disconnect() }
         }
 
@@ -143,7 +149,7 @@ class DriveBackupClient(private val context: Context) {
             val temporary = File.createTempFile("download_", ".njbak", dir)
             val conn = connection("$API/${backup.id}?alt=media", token, "GET")
             try {
-                require(conn.responseCode == 200) { "Drive HTTP ${conn.responseCode}" }
+                if (conn.responseCode != 200) throw DriveHttpException(conn.responseCode)
                 var copied = 0L
                 conn.inputStream.use { source ->
                     FileOutputStream(temporary).use { out ->
