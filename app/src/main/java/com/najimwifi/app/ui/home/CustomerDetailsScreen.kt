@@ -251,7 +251,7 @@ fun CustomerDetailsScreen(
                 customerLocation = customer.location,
                 packages = state.packages,
                 initialPackageId = chosen.pkg.id,
-                previousDebtMinor = state.debtMinor,
+                ledgerSnapshotMinor = state.ledgerSnapshotMinor,
                 busy = posting.busy,
                 error = posting.error,
                 previewSettlement = viewModel::previewSettlement,
