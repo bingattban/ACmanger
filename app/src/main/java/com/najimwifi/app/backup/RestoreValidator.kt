@@ -175,6 +175,13 @@ class RestoreValidator {
                        AND orig.kind != 'COLLECTION'))
             LIMIT 1
         """)
+        ensure("حركة تعديل يدوي مرتبطة ببيع أو عكس", """
+            SELECT id FROM card_movements
+            WHERE kind = 'MANUAL_ADJUSTMENT'
+              AND (quantity <= 0 OR effect NOT IN ('INCREASE','DECREASE')
+                   OR settlementLineId IS NOT NULL OR reversesMovementId IS NOT NULL)
+            LIMIT 1
+        """)
         ensure("حركة تصحيح عهدة لا تطابق الحركة الأصلية", """
             SELECT rev.id FROM card_movements rev
             LEFT JOIN card_movements orig ON orig.id = rev.reversesMovementId

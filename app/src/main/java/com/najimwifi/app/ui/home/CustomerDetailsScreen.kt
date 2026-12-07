@@ -19,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -42,14 +41,13 @@ import com.najimwifi.app.ui.theme.StitchTag
 
 import kotlinx.coroutines.delay
 
-private enum class SimpleAction { ADD, SETTLE }
+private enum class SimpleAction { CHOOSE, ADD, SETTLE, EDIT }
 
 @Composable
 fun CustomerDetailsScreen(
     viewModel: HomeViewModel,
     customerId: String,
     onBack: () -> Unit,
-    onOpenPackage: (String) -> Unit,
     onOpenHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -57,6 +55,8 @@ fun CustomerDetailsScreen(
     val state by detailsFlow.collectAsState()
     val posting by viewModel.postingState.collectAsState()
     val action = remember(customerId) { mutableStateOf<SimpleAction?>(null) }
+    val chosenPackageId = remember(customerId) { mutableStateOf<String?>(null) }
+    val chosen = state.packages.firstOrNull { it.pkg.id == chosenPackageId.value }
     val customer = state.customer
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val columns = if (screenWidthDp < 370) 2 else if (screenWidthDp >= 520) 4 else 3
@@ -147,7 +147,13 @@ fun CustomerDetailsScreen(
                                         packageName = row.pkg.name,
                                         displayValue = row.quantity.toString(),
                                         colorArgb = row.pkg.colorArgb,
-                                        onClick = { onOpenPackage(row.pkg.id) }
+                                        onClick = {
+                                            if (!posting.busy && !state.loading && state.error == null) {
+                                                viewModel.clearPostingMessage()
+                                                chosenPackageId.value = row.pkg.id
+                                                action.value = SimpleAction.CHOOSE
+                                            }
+                                        }
                                     )
                                 }
                                 repeat(columns - group.size) { Spacer(Modifier.width(PACKAGE_CARD_WIDTH)) }
@@ -170,47 +176,6 @@ fun CustomerDetailsScreen(
                 )
             }
         }
-        if (customer != null) {
-            // Always on screen, outside vertical scroll as requested by the owner.
-            Surface(
-                tonalElevation = 3.dp,
-                shadowElevation = 8.dp,
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.clearPostingMessage(); action.value = SimpleAction.ADD },
-                        enabled = !posting.busy && customer.isActive && state.packages.any { it.pkg.isActive },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Text(
-                            "إضافة",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = { viewModel.clearPostingMessage(); action.value = SimpleAction.SETTLE },
-                        enabled = !posting.busy && state.packages.any { it.quantity > 0L },
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            "محاسبة",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
     }
     LaunchedEffect(posting.message, posting.error) {
         if (posting.message != null || posting.error != null) {
@@ -223,7 +188,7 @@ fun CustomerDetailsScreen(
             onDismissRequest = viewModel::clearPostingMessage,
             title = {
                 Text(
-                    "تمت العملية بنجاح",
+                    it,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -240,13 +205,39 @@ fun CustomerDetailsScreen(
             shape = RoundedCornerShape(24.dp)
         )
     }
-    if (customer != null) {
+    if (customer != null && chosen != null) {
+        if (action.value == SimpleAction.CHOOSE) {
+            AlertDialog(
+                onDismissRequest = { action.value = null },
+                title = { Text(chosen.pkg.name, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(modifier = Modifier.fillMaxWidth(), enabled = customer.isActive && chosen.pkg.isActive,
+                            onClick = { action.value = SimpleAction.ADD }) { Text("الإضافة") }
+                        FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = chosen.quantity > 0L,
+                            onClick = { action.value = SimpleAction.SETTLE }) { Text("المحاسبة") }
+                        androidx.compose.material3.OutlinedButton(modifier = Modifier.fillMaxWidth(),
+                            onClick = { action.value = SimpleAction.EDIT }) { Text("تعديل") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { action.value = null }) { Text("إلغاء") } }
+            )
+        }
+        if (action.value == SimpleAction.EDIT) {
+            ManualBalanceDialog(
+                customerId = customer.id, row = chosen, allowIncrease = customer.isActive && chosen.pkg.isActive,
+                busy = posting.busy, error = posting.error,
+                onDismiss = { if (!posting.busy) action.value = null },
+                onConfirm = { request -> viewModel.confirmManualBalance(request) { action.value = null } }
+            )
+        }
         if (action.value == SimpleAction.ADD) {
             DeliveryDialog(
                 customerId = customer.id,
                 customerName = customer.name,
                 customerLocation = customer.location,
                 packages = state.packages,
+                initialPackageId = chosen.pkg.id,
                 busy = posting.busy,
                 error = posting.error,
                 onDismiss = { if (!posting.busy) action.value = null },
@@ -259,6 +250,7 @@ fun CustomerDetailsScreen(
                 customerName = customer.name,
                 customerLocation = customer.location,
                 packages = state.packages,
+                initialPackageId = chosen.pkg.id,
                 previousDebtMinor = state.debtMinor,
                 busy = posting.busy,
                 error = posting.error,

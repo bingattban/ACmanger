@@ -6,6 +6,7 @@ enum class CardMovementKind {
     DELIVERY,
     SETTLEMENT_SALE,
     UNSOLD_RETURN,
+    MANUAL_ADJUSTMENT,
     CORRECTION
 }
 

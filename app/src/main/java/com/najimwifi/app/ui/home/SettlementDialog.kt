@@ -53,12 +53,13 @@ fun SettlementDialog(
     error: String?,
     previewSettlement: (SettlementRequest) -> CalculatedSettlement,
     onDismiss: () -> Unit,
-    onConfirm: (SettlementRequest) -> Unit
+    onConfirm: (SettlementRequest) -> Unit,
+    initialPackageId: String? = null
 ) {
     val captured = remember(customerId) { packages.filter { it.quantity > 0L } }
 
     var mode by rememberSaveable(customerId) { mutableStateOf(SettlementMode.ONE) }
-    var selectedId by rememberSaveable(customerId) { mutableStateOf(captured.firstOrNull()?.pkg?.id.orEmpty()) }
+    var selectedId by rememberSaveable(customerId) { mutableStateOf(captured.firstOrNull { it.pkg.id == initialPackageId }?.pkg?.id ?: captured.firstOrNull()?.pkg?.id.orEmpty()) }
     var remainingInputs by remember(customerId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var operationId by rememberSaveable(customerId) { mutableStateOf(UUID.randomUUID().toString()) }
 

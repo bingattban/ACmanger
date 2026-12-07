@@ -308,7 +308,7 @@ class HomeViewModel(
                 val movementRows = movements
                     .filter {
                         it.kind !=
-                            CardMovementKind.SETTLEMENT_SALE
+                            CardMovementKind.SETTLEMENT_SALE && it.kind != CardMovementKind.MANUAL_ADJUSTMENT
                     }
                     .map { movement ->
 
@@ -327,6 +327,7 @@ class HomeViewModel(
                             CardMovementKind.CORRECTION ->
                                 "تصحيح"
 
+                            CardMovementKind.MANUAL_ADJUSTMENT -> "تعديل داخلي"
                             CardMovementKind.SETTLEMENT_SALE ->
                                 "محاسبة"
                         }
@@ -559,7 +560,8 @@ class HomeViewModel(
      */
     private fun post(
         operation: suspend () -> PostingReceipt,
-        onSuccess: () -> Unit
+        onSuccess: () -> Unit,
+        successMessage: String = "تمت العملية بنجاح"
     ) {
         if (mutablePostingState.value.busy) return
 
@@ -584,11 +586,16 @@ class HomeViewModel(
 
             mutablePostingState.value = HomePostingState(
                 busy = false,
-                message = "تمت العملية بنجاح"
+                message = successMessage
             )
 
             onSuccess()
         }
+    }
+
+    fun confirmManualBalance(request: com.najimwifi.app.domain.model.ManualBalanceRequest, onSuccess: () -> Unit) {
+        post(operation = { com.najimwifi.app.data.repository.ManualBalanceRepository(database).adjust(request) }, onSuccess = onSuccess,
+            successMessage = if (request.increase > 0) "تمت زيادة عدد الكروت بنجاح" else "تم إنقاص عدد الكروت بنجاح")
     }
 
     fun confirmDelivery(

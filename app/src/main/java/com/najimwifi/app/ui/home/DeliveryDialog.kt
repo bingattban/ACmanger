@@ -60,14 +60,15 @@ fun DeliveryDialog(
     busy: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onConfirm: (DeliveryRequest) -> Unit
+    onConfirm: (DeliveryRequest) -> Unit,
+    initialPackageId: String? = null
 ) {
     val capturedPackages = remember(customerId) {
         packages.filter { it.pkg.isActive }
     }
 
     var selectedId by rememberSaveable(customerId) {
-        mutableStateOf(capturedPackages.firstOrNull()?.pkg?.id.orEmpty())
+        mutableStateOf(capturedPackages.firstOrNull { it.pkg.id == initialPackageId }?.pkg?.id ?: capturedPackages.firstOrNull()?.pkg?.id.orEmpty())
     }
 
     var quantityText by rememberSaveable(customerId) {
