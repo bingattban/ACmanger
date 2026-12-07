@@ -1,0 +1,149 @@
+package com.najimwifi.app.backup
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.os.Build
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.najimwifi.app.data.local.NajimDatabase
+import com.najimwifi.app.data.local.entity.CustomerEntity
+import com.najimwifi.app.data.local.entity.PackageEntity
+import com.najimwifi.app.data.repository.AccountingRepositoryImpl
+import com.najimwifi.app.data.repository.ManualBalanceRepository
+import com.najimwifi.app.data.repository.SiteHistoryRepository
+import com.najimwifi.app.data.settings.SettingsStore
+import com.najimwifi.app.domain.contract.DeliveryRequest
+import com.najimwifi.app.domain.contract.SettlementCountInput
+import com.najimwifi.app.domain.contract.SettlementRequest
+import com.najimwifi.app.domain.model.*
+import com.najimwifi.app.security.EncryptedDatabaseSupport
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Exercises the production SQLCipher, backup, preview and restore paths.
+ * Runs only with explicit CI opt-in on a fresh debug emulator installation.
+ * Never clears or replaces an existing database before the test. */
+@RunWith(AndroidJUnit4::class)
+class SiteBackupRoundTripTest {
+    @Test fun encryptedBackupRestoresManualBalancesAndHiddenHistory() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        require(InstrumentationRegistry.getArguments().getString("allowFreshBackupTest") == "true")
+        require(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        require(Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
+            Build.MODEL.contains("sdk", ignoreCase = true) ||
+            Build.HARDWARE.contains("ranchu", ignoreCase = true)) { "Fresh emulator required" }
+        val databaseFile = app.getDatabasePath(EncryptedDatabaseSupport.DATABASE_NAME)
+        val keyRecord = File(app.noBackupFilesDir, "najim_room_wrapped_key_v1.bin")
+        val rescueDir = File(app.noBackupFilesDir, "najim_restore_rescue")
+        require(!databaseFile.exists() && !keyRecord.exists() && !rescueDir.exists() &&
+            listOf("-wal", "-shm", "-journal").none { File(databaseFile.path + it).exists() }) {
+            "Existing data detected; refusing to run backup acceptance test"
+        }
+        val backupFile = File.createTempFile("site_roundtrip_", ".njbak", app.cacheDir)
+        val phrase = "CI isolated backup acceptance 2026".toCharArray()
+        val initialSettings = SettingsStore(app).portableSnapshot()
+        var opened: NajimDatabase? = null
+        try {
+            val db = NajimDatabase.create(app)
+            opened = db
+            val customer = CustomerEntity("site-test", "موقع اختبار", "تريم", createdAtEpochMillis = 1)
+            val first = PackageEntity("a", "باقة 200", "200", 200, 180, 0x112233, createdAtEpochMillis = 1)
+            val second = PackageEntity("b", "باقة 500", "500", 500, 450, 0x334455, createdAtEpochMillis = 1)
+            fun snap(pkg: PackageEntity) = PackageSnapshot(pkg.name, pkg.nominalValueMinor, pkg.generalSettlementPriceMinor, pkg.colorArgb)
+            db.customerDao().insert(customer)
+            db.packageDao().insert(first)
+            db.packageDao().insert(second)
+            val id = customer.id
+            val dao = db.cardMovementDao()
+            val ledger = AccountingRepositoryImpl(db)
+            val manual = ManualBalanceRepository(db)
+            val archive = SiteHistoryRepository(db)
+            suspend fun add(pkg: PackageEntity, amount: Long, operation: String) {
+                ledger.deliver(DeliveryRequest(operation, id, pkg.id, amount,
+                    dao.currentBalance(id, pkg.id), snap(pkg), true))
+            }
+
+            add(first, 10, "backup-add-a")
+            add(second, 6, "backup-add-b")
+            manual.adjust(ManualBalanceRequest("backup-manual-plus", id, first.id, 10, snap(first), 5, 0, true))
+            ledger.settle(SettlementRequest("backup-settle", id, SettlementMode.ALL, null,
+                listOf(SettlementCountInput(first.id, 15, 12, snap(first)),
+                    SettlementCountInput(second.id, 6, 4, snap(second))), 0, 0, confirmed = true))
+            val hide = dao.readSiteHistory(id).filter { it.packageId == first.id }
+            assertEquals(2, archive.remove(id, SiteHistoryRemoval(first.id,
+                hide.map { it.siteDay() }.toSet(), hide.map { it.historyKey() }.toSet())))
+            val savedRows = dao.readSiteHistory(id)
+            assertEquals(SiteHistoryTotals(6, 2, 900), siteHistoryTotals(savedRows))
+            assertEquals(12L, dao.currentBalance(id, first.id))
+            assertEquals(4L, dao.currentBalance(id, second.id))
+            assertEquals(1440L, db.financialDao().currentDebt(id))
+            assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
+
+            val manager = LocalBackupManager(app, db)
+            val uri = Uri.fromFile(backupFile)
+            val exported = manager.createBackup(uri, phrase.copyOf())
+            assertEquals("NJWBAK01", backupFile.inputStream().use {
+                val bytes = ByteArray(8)
+                java.io.DataInputStream(it).readFully(bytes)
+                String(bytes, Charsets.US_ASCII)
+            })
+            val preview = manager.inspectBackup(uri, phrase.copyOf())
+            assertEquals(exported, preview)
+
+            // Make subsequent changes that must disappear when restoring this snapshot.
+            add(first, 4, "backup-later-delivery")
+            manual.adjust(ManualBalanceRequest("backup-later-minus", id, second.id, 4, snap(second), 0, 1, true))
+            val laterRows = dao.readSiteHistory(id)
+            archive.remove(id, SiteHistoryRemoval(null, emptySet(), laterRows.map { it.historyKey() }.toSet()))
+            assertEquals(SiteHistoryTotals(), siteHistoryTotals(dao.readSiteHistory(id)))
+            assertEquals(16L, dao.currentBalance(id, first.id))
+            assertEquals(3L, dao.currentBalance(id, second.id))
+            assertTrue(runCatching {
+                manager.restoreBackup(uri, "wrong backup phrase 2026".toCharArray(), preview, "استعادة")
+            }.isFailure)
+            assertEquals(16L, dao.currentBalance(id, first.id))
+            assertTrue(dao.readSiteHistory(id).isEmpty())
+
+            val outcome = manager.restoreBackup(uri, phrase.copyOf(), preview, "استعادة")
+            assertEquals(preview.manifest.backupId, outcome.restoredBackupId)
+            assertEquals(preview.manifest.tableCounts, outcome.restoredRecords)
+            assertTrue(outcome.restartRequired)
+            assertTrue(File(outcome.encryptedRescuePath).isFile)
+            assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
+
+            // Reopen the actual database to prove persistence, not just cached UI values.
+            db.close()
+            opened = null
+            val restored = NajimDatabase.create(app)
+            opened = restored
+            val restoredDao = restored.cardMovementDao()
+            assertEquals(savedRows, restoredDao.readSiteHistory(id))
+            assertEquals(12L, restoredDao.currentBalance(id, first.id))
+            assertEquals(4L, restoredDao.currentBalance(id, second.id))
+            assertEquals(1440L, restored.financialDao().currentDebt(id))
+            assertEquals(CardMovementKind.MANUAL_ADJUSTMENT,
+                restoredDao.findByOperation("backup-manual-plus").single().kind)
+            assertTrue(restoredDao.findByOperation("backup-later-delivery").isEmpty())
+            assertTrue(restoredDao.findByOperation("backup-later-minus").isEmpty())
+            assertTrue(restored.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { !it.moveToFirst() })
+            AccountingRepositoryImpl(restored).deliver(DeliveryRequest("backup-new-delivery", id,
+                first.id, 1, 12, snap(first), true))
+            assertEquals(SiteHistoryTotals(7, 2, 900), siteHistoryTotals(restoredDao.readSiteHistory(id)))
+            assertEquals(13L, restoredDao.currentBalance(id, first.id))
+        } finally {
+            opened?.close()
+            phrase.fill('\u0000')
+            backupFile.delete()
+            // All paths below were absent before this opt-in, fresh emulator test.
+            app.deleteDatabase(EncryptedDatabaseSupport.DATABASE_NAME)
+            keyRecord.delete()
+            rescueDir.deleteRecursively()
+            SettingsStore(app).restorePortable(initialSettings)
+        }
+    }
+}
