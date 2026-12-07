@@ -15,22 +15,7 @@ import androidx.compose.ui.unit.sp
 import com.najimwifi.app.R
 import com.najimwifi.app.data.settings.AppearanceMode
 
-/**
- * NajimWifi Typography System
- *
- * Typography Hierarchy:
- * - Tajawal: Used for headers, titles, and display text.
- * - Cairo: Used for body text and content.
- */
-
-private val Tajawal = FontFamily(
-    Font(R.font.tajawal_regular, FontWeight.Normal),
-    Font(R.font.tajawal_medium, FontWeight.Medium),
-    Font(R.font.tajawal_bold, FontWeight.Bold),
-    Font(R.font.tajawal_extrabold, FontWeight.ExtraBold),
-    Font(R.font.tajawal_black, FontWeight.Black)
-)
-
+/** Unified Cairo typography for Arabic text and financial data. */
 private val Cairo = FontFamily(
     Font(R.font.cairo_regular, FontWeight.Normal),
     Font(R.font.cairo_medium, FontWeight.Medium),
@@ -39,64 +24,41 @@ private val Cairo = FontFamily(
     Font(R.font.cairo_extrabold, FontWeight.ExtraBold)
 )
 
-private fun tajawal(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, letterSpacing: Float = 0f) =
-    TextStyle(
-        fontFamily = Tajawal,
-        fontSize = size.sp,
-        lineHeight = line.sp,
-        fontWeight = weight,
-        letterSpacing = letterSpacing.sp
-    )
-
-private fun cairo(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, letterSpacing: Float = 0f) =
+private fun cairo(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(
         fontFamily = Cairo,
         fontSize = size.sp,
         lineHeight = line.sp,
         fontWeight = weight,
-        letterSpacing = letterSpacing.sp
+        letterSpacing = 0.sp
     )
 
+fun TextStyle.tabularNumbers(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 private val NajimTypography = Typography(
-    // Display styles - Tajawal Bold/ExtraBold
-    displayLarge = tajawal(34, 46, FontWeight.ExtraBold, letterSpacing = 0.2f),
-    displayMedium = tajawal(30, 42, FontWeight.ExtraBold, letterSpacing = 0.2f),
-    displaySmall = tajawal(26, 38, FontWeight.Bold, letterSpacing = 0.2f),
-
-    // Headline styles - Tajawal Bold (for main screen titles)
-    headlineLarge = tajawal(24, 36, FontWeight.Bold, letterSpacing = 0.15f),
-    headlineMedium = tajawal(20, 30, FontWeight.Bold, letterSpacing = 0.15f),
-    headlineSmall = tajawal(18, 28, FontWeight.Bold, letterSpacing = 0.1f),
-
-    // Title styles - Tajawal Bold/Medium (for section headers)
-    titleLarge = tajawal(18, 28, FontWeight.Bold, letterSpacing = 0.1f),
-    titleMedium = tajawal(16, 24, FontWeight.Bold, letterSpacing = 0.1f),
-    titleSmall = tajawal(14, 22, FontWeight.Medium, letterSpacing = 0.1f),
-
-    // Body styles - Cairo Regular (for content text)
-    bodyLarge = cairo(16, 26, FontWeight.Normal, letterSpacing = 0.3f),
-    bodyMedium = cairo(14, 22, FontWeight.Normal, letterSpacing = 0.3f),
-    bodySmall = cairo(12, 19, FontWeight.Normal, letterSpacing = 0.3f),
-
-    // Label styles - Cairo Medium/SemiBold (for buttons, tags, small text)
-    labelLarge = cairo(14, 21, FontWeight.SemiBold, letterSpacing = 0.1f),
-    labelMedium = cairo(12, 18, FontWeight.Medium, letterSpacing = 0.1f),
-    labelSmall = cairo(10, 16, FontWeight.Medium, letterSpacing = 0.1f)
+    displayLarge = cairo(32, 44, FontWeight.ExtraBold),
+    displayMedium = cairo(28, 38, FontWeight.Bold),
+    displaySmall = cairo(24, 34, FontWeight.Bold),
+    headlineLarge = cairo(22, 32, FontWeight.Bold),
+    headlineMedium = cairo(20, 28, FontWeight.Bold),
+    headlineSmall = cairo(18, 26, FontWeight.Bold),
+    titleLarge = cairo(17, 25, FontWeight.Bold),
+    titleMedium = cairo(15, 22, FontWeight.SemiBold),
+    titleSmall = cairo(14, 20, FontWeight.SemiBold),
+    bodyLarge = cairo(15, 24, FontWeight.Normal),
+    bodyMedium = cairo(14, 22, FontWeight.Normal),
+    bodySmall = cairo(12, 18, FontWeight.Normal),
+    labelLarge = cairo(14, 20, FontWeight.SemiBold),
+    labelMedium = cairo(12, 17, FontWeight.Medium),
+    labelSmall = cairo(11, 15, FontWeight.Medium)
 )
 
-/**
- * Standardized shapes across the app:
- * - Cards: 16dp (medium)
- * - Buttons/TextFields: 12dp (small)
- * - Pills/Chips: fully rounded (CircleShape)
- * - Large containers: 20dp (large)
- */
 private val NajimShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),      // Buttons, TextFields
-    medium = RoundedCornerShape(16.dp),     // Cards
-    large = RoundedCornerShape(20.dp),      // Large containers
-    extraLarge = RoundedCornerShape(28.dp)  // Bottom navigation
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Composable
