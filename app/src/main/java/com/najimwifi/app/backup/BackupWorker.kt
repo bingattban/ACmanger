@@ -12,24 +12,22 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-/** Fresh consent grant each run; no OAuth access token or phrase in WorkManager Data. */
+/** Fresh consent grant each run; no OAuth access token in WorkManager Data. */
 class BackupWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         val scheduler = BackupScheduler(applicationContext)
         if (!scheduler.status().enabled) return Result.success()
-        var phrase: CharArray? = null
         var archive: File? = null
         return try {
-            phrase = scheduler.scheduledPhrase()
             val token = DriveAuthorization(applicationContext).tokenWithoutUi()
             val dir = File(applicationContext.cacheDir, "scheduled_backups")
                 .apply { require(isDirectory || mkdirs()) }
             val buffer = File.createTempFile("pending_", ".njbak", dir)
             archive = buffer
             val manager = AppContainer.getInstance(applicationContext).localBackupManager
-            manager.createBackup(Uri.fromFile(buffer), requireNotNull(phrase))
+            manager.createBackup(Uri.fromFile(buffer))
             val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
                 .withZone(ZoneOffset.UTC).format(Instant.now())
             val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}.njbak"
@@ -49,10 +47,12 @@ class BackupWorker(context: Context, params: WorkerParameters) :
             }
             scheduler.recordStatus("آخر رفع ناجح: $name؛ $outcome")
             Result.success()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             val issue = e.message ?: "تعذر النسخ المجدول"
             scheduler.recordStatus("آخر محاولة فشلت: $issue")
-            if (issue.startsWith("AUTH_REQUIRED") || issue.contains("مفتاح الجدولة")) {
+            if (issue.startsWith("AUTH_REQUIRED")) {
                 Result.failure()
             } else if (runAttemptCount < 4 && e is IOException) {
                 Result.retry()
@@ -60,7 +60,6 @@ class BackupWorker(context: Context, params: WorkerParameters) :
                 Result.failure()
             }
         } finally {
-            phrase?.fill('\u0000')
             archive?.delete()
         }
     }
