@@ -32,4 +32,11 @@ class PortableBackupEnvelopeTest {
             assertTrue(folder.root.listFiles().orEmpty().isEmpty())
         }
     }
+
+    @Test fun detectBothFormatsWithoutGuessingOrDecrypting() {
+        assertEquals(BackupKind.PORTABLE, LegacyBackupAccess.detect(ByteArrayInputStream(archive())))
+        assertEquals(BackupKind.LEGACY_ENCRYPTED, LegacyBackupAccess.detect(ByteArrayInputStream("NJWBAK01".toByteArray())))
+        assertTrue(runCatching { LegacyBackupAccess.detect(ByteArrayInputStream("invalid!".toByteArray())) }.isFailure)
+        assertTrue(runCatching { LegacyBackupAccess.detect(ByteArrayInputStream(byteArrayOf(1))) }.isFailure)
+    }
 }
