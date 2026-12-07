@@ -4,6 +4,11 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 src = root / 'app/src/main/java/com/najimwifi/app'
 read = lambda name: (src / name).read_text(encoding='utf-8')
+app_root = read('NajimWifiApp.kt')
+assert 'import androidx.activity.compose.LocalActivity' in app_root
+assert 'val hostActivity = LocalActivity.current' in app_root
+assert 'LocalContext.current as? Activity' not in app_root
+assert 'val context = LocalContext.current.applicationContext' in app_root
 nav = read('ui/navigation/RootNavGraph.kt')
 routes = read('ui/navigation/Routes.kt')
 home = read('ui/home/HomeScreen.kt')

@@ -1,6 +1,6 @@
 package com.najimwifi.app
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +23,7 @@ import com.najimwifi.app.ui.theme.NajimWifiTheme
 
 @Composable
 fun NajimWifiApp() {
-    val hostActivity = LocalContext.current as? Activity
+    val hostActivity = LocalActivity.current
     val context = LocalContext.current.applicationContext
     val settingsStore = remember(context) { SettingsStore(context) }
     val preferences by settingsStore.settings.collectAsState(initial = null)
