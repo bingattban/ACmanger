@@ -112,7 +112,13 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 work()
                 if (success != null) notice = success
             } catch (cancelled: CancellationException) { throw cancelled } 
-            catch (e: Exception) { issue = "فشل $action: " + backupFailureMessage(e) } 
+            catch (e: Exception) {
+                if (e is com.najimwifi.app.backup.DriveHttpException && e.status == 401) {
+                    token = null
+                    versions = emptyList()
+                }
+                issue = "فشل $action: " + backupFailureMessage(e)
+            } 
             finally {
                 busy = false
                 currentStatus = scheduler.status()
@@ -135,7 +141,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     fun updateSchedule(enabled: Boolean) {
-        if (busy) return
+        if (busy || authorizing) return
         if (!enabled) {
             try {
                 scheduler.disable()
@@ -190,6 +196,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 .onFailure { error ->
                     token = null
                     authIssue = authorization.describeError(error)
+                    issue = authIssue
                     NajimDiagnostics.driveAuthorization("failed", outcome.resultCode, authorization.statusCode(error))
                 }
         } else {
@@ -201,6 +208,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             } else {
                 "تعذر ربط Google Drive. أعد المحاولة."
             }
+            issue = authIssue
             NajimDiagnostics.driveAuthorization("canceled", activityCode = outcome.resultCode)
         }
     }
@@ -232,7 +240,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             Text("جارٍ تنفيذ العملية...", style = MaterialTheme.typography.bodyMedium)
         }
         OutlinedButton(
-            enabled = !busy,
+            enabled = !busy && !authorizing,
             onClick = {
                 try {
                     val timestamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
@@ -279,6 +287,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                         authorizing = false
                         token = null
                         authIssue = description
+                        issue = authIssue
                         NajimDiagnostics.driveAuthorization("failed", googleCode = googleCode)
                     }
                 )
@@ -319,7 +328,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
 
         Button(
-            enabled = !busy && token != null,
+            enabled = !busy && !authorizing && token != null,
             onClick = {
                 task("الرفع إلى Google Drive") {
                     val access = requireNotNull(token)
@@ -347,7 +356,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
         
         OutlinedButton(
-            enabled = !busy && token != null, onClick = { task("عرض النسخ في Google Drive") { versions = drive.list(requireNotNull(token)); notice = if (versions.isEmpty()) "تم الاتصال بنجاح؛ لا توجد نسخ محفوظة" else "تم تحميل قائمة النسخ بنجاح: ${versions.size}" } },
+            enabled = !busy && !authorizing && token != null, onClick = { task("عرض النسخ في Google Drive") { versions = drive.list(requireNotNull(token)); notice = if (versions.isEmpty()) "تم الاتصال بنجاح؛ لا توجد نسخ محفوظة" else "تم تحميل قائمة النسخ بنجاح: ${versions.size}" } },
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
         ) {
             Icon(Icons.Rounded.Cloud, null)
@@ -421,7 +430,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 }
                 Text(currentStatus.result, style = MaterialTheme.typography.bodyMedium)
                 Button(
-                    enabled = !busy && token != null, onClick = { updateSchedule(true) },
+                    enabled = !busy && !authorizing && token != null, onClick = { updateSchedule(true) },
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) { Text(if (currentStatus.enabled) "حفظ إعدادات الجدولة" else "تفعيل النسخ المجدول", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
@@ -473,13 +482,13 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         )
     }
 
-    val feedback = issue ?: notice ?: authIssue
+    val feedback = issue ?: notice
     if (feedback != null && !busy) {
         AlertDialog(
-            onDismissRequest = { issue = null; notice = null; authIssue = null },
-            title = { Text(if (issue != null || authIssue != null) "فشلت العملية" else "نتيجة العملية", fontWeight = FontWeight.Bold) },
-            text = { Text(feedback, color = if (issue != null || authIssue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
-            confirmButton = { TextButton(onClick = { issue = null; notice = null; authIssue = null }) { Text("حسنًا") } }
+            onDismissRequest = { issue = null; notice = null },
+            title = { Text(if (issue != null) "فشلت العملية" else "نتيجة العملية", fontWeight = FontWeight.Bold) },
+            text = { Text(feedback, color = if (issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
+            confirmButton = { TextButton(onClick = { issue = null; notice = null }) { Text("حسنًا") } }
         )
     }
 }
