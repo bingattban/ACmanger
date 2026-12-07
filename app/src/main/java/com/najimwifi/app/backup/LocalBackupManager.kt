@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** No Google account, no cloud access and no plaintext external backup. */
+/** Local portable backup and protected on-device rescue. */
 data class RestoreOutcome(
     val restoredBackupId: String,
     val restoredRecords: Map<String, Long>,
@@ -31,10 +31,17 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
     private val settingsStore = SettingsStore(app)
     private val mutex = Mutex()
 
-    suspend fun createBackup(destination: Uri, recoveryPhrase: CharArray): BackupPreview =
+    suspend fun createBackup(destination: Uri): BackupPreview =
+        mutex.withLock { exporter.export(destination, null) }
+
+    suspend fun inspectBackup(source: Uri): BackupPreview =
+        mutex.withLock { importer.preview(source, null) }
+
+    // Legacy compatibility for regression tests only; no UI or worker calls these.
+    internal suspend fun createBackup(destination: Uri, recoveryPhrase: CharArray): BackupPreview =
         mutex.withLock { exporter.export(destination, recoveryPhrase) }
 
-    suspend fun inspectBackup(source: Uri, recoveryPhrase: CharArray): BackupPreview =
+    internal suspend fun inspectBackup(source: Uri, recoveryPhrase: CharArray): BackupPreview =
         mutex.withLock { importer.preview(source, recoveryPhrase) }
 
     /**
@@ -42,16 +49,22 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
      * Data changes occur in ONE SQLite transaction, even for SQLCipher.
      * DB schema, Keystore and authentication credentials are not replaced.
      */
-    suspend fun restoreBackup(
+    suspend fun restoreBackup(source: Uri, approvedPreview: BackupPreview, confirmed: Boolean): RestoreOutcome {
+        require(confirmed) { "يتطلب استبدال البيانات تأكيد المستخدم" }
+        return restoreBackupInternal(source, null, approvedPreview)
+    }
+
+    internal suspend fun restoreBackup(source: Uri, recoveryPhrase: CharArray, approvedPreview: BackupPreview, explicitConfirmation: String): RestoreOutcome {
+        require(explicitConfirmation == "استعادة") { "يتطلب استبدال البيانات موافقة صريحة" }
+        return restoreBackupInternal(source, recoveryPhrase, approvedPreview)
+    }
+
+    private suspend fun restoreBackupInternal(
         source: Uri,
-        recoveryPhrase: CharArray,
-        approvedPreview: BackupPreview,
-        explicitConfirmation: String
+        recoveryPhrase: CharArray?,
+        approvedPreview: BackupPreview
     ): RestoreOutcome = mutex.withLock {
         withContext(Dispatchers.IO) {
-            require(explicitConfirmation == "استعادة") {
-                "يتطلب استبدال البيانات موافقة صريحة بعد المعاينة"
-            }
             val prepared = importer.openAndVerify(source, recoveryPhrase)
             try {
                 require(prepared.preview == approvedPreview) {
@@ -66,16 +79,24 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
                 val rescueDir = File(app.noBackupFilesDir, "najim_restore_rescue").apply {
                     require(isDirectory || mkdirs())
                 }
-                // Rescue is itself a full, phrase-encrypted backup, not a raw DB.
+                // Rescue is encrypted using an app-private Android Keystore key.
                 // It is saved BEFORE any destructive SQL is attempted.
                 val rescue = File(
                     rescueDir,
                     "rescue_${UUID.randomUUID()}.njbak"
                 )
                 try {
-                    FileOutputStream(rescue).use { output ->
-                        exporter.exportTo(output, recoveryPhrase)
-                        output.fd.sync()
+                    if (recoveryPhrase != null) {
+                        FileOutputStream(rescue).use { output ->
+                            exporter.exportTo(output, recoveryPhrase)
+                            output.fd.sync()
+                        }
+                    } else {
+                        val privateTemp = File.createTempFile("rescue_plain_", ".tmp", rescueDir)
+                        try {
+                            FileOutputStream(privateTemp).use { exporter.exportTo(it, null); it.fd.sync() }
+                            MigrationRescueCipher.encrypt(privateTemp, rescue, rescueKey())
+                        } finally { privateTemp.delete() }
                     }
                     require(rescue.length() > 48L) { "تعذر إنشاء نسخة الإنقاذ" }
                 } catch (failure: Exception) {
@@ -97,9 +118,15 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
                             settingsStore.restorePortable(prepared.portableSettings)
                         } catch (settingsFailure: Exception) {
                             try {
-                                val original = importer.openAndVerify(
-                                    Uri.fromFile(rescue), recoveryPhrase
-                                )
+                                val original = if (recoveryPhrase != null) {
+                                    importer.openAndVerify(Uri.fromFile(rescue), recoveryPhrase)
+                                } else {
+                                    val privateTemp = File.createTempFile("rescue_read_", ".tmp", rescueDir)
+                                    try {
+                                        MigrationRescueCipher.decrypt(rescue, privateTemp, rescueKey())
+                                        importer.openAndVerify(Uri.fromFile(privateTemp), null)
+                                    } finally { privateTemp.delete() }
+                                }
                                 try {
                                     validator.ensureSameSchema(live, original.verified)
                                     applyToExistingDatabase(
@@ -143,6 +170,19 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
                 prepared.file.delete()
             }
         }
+    }
+
+    private fun rescueKey(): javax.crypto.SecretKey {
+        val alias = "najim_restore_rescue_device_v2"
+        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        return (store.getKey(alias, null) as? javax.crypto.SecretKey)
+            ?: javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+                init(android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build())
+            }.generateKey()
     }
 
     private fun applyToExistingDatabase(

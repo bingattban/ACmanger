@@ -21,14 +21,14 @@ class BackupExporter(
     private val database: NajimDatabase,
     private val validator: RestoreValidator
 ) {
-    suspend fun export(destination: Uri, recoveryPhrase: CharArray): BackupPreview =
+    suspend fun export(destination: Uri, recoveryPhrase: CharArray?): BackupPreview =
         withContext(Dispatchers.IO) {
             val stream = context.contentResolver.openOutputStream(destination, "wt")
                 ?: error("تعذر فتح ملف وجهة النسخة الاحتياطية")
             stream.use { exportTo(it, recoveryPhrase) }
         }
 
-    internal suspend fun exportTo(output: OutputStream, recoveryPhrase: CharArray): BackupPreview {
+    internal suspend fun exportTo(output: OutputStream, recoveryPhrase: CharArray?): BackupPreview {
         // DataStore settings are captured before any archive bytes are emitted.
         // They contain neither authentication data nor a scheduled recovery phrase.
         val settings = SettingsStore(context).portableSnapshot()
@@ -42,7 +42,7 @@ class BackupExporter(
                 preferencesSha256 = MessageDigest.getInstance("SHA-256")
                     .digest(settings).joinToString("") { "%02x".format(it) }
             )
-            BackupEncryption.encrypt(output, recoveryPhrase) { encrypted ->
+            val writeZip: (OutputStream) -> Unit = { encrypted ->
                 ZipOutputStream(encrypted).use { zip ->
                     zip.putNextEntry(ZipEntry(BackupArchiveFormat.MANIFEST_ENTRY))
                     BackupArchiveFormat.writeManifest(zip, manifest)
@@ -54,6 +54,11 @@ class BackupExporter(
                     zip.write(settings)
                     zip.closeEntry()
                 }
+            }
+            if (recoveryPhrase == null) {
+                PortableBackupEnvelope.write(output, snapshot.parentFile!!, writeZip)
+            } else {
+                BackupEncryption.encrypt(output, recoveryPhrase, writeZip)
             }
             return BackupArchiveFormat.preview(manifest)
         } finally {

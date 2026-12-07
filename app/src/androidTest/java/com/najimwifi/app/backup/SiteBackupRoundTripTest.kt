@@ -116,6 +116,54 @@ class SiteBackupRoundTripTest {
             assertTrue(File(outcome.encryptedRescuePath).isFile)
             assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
 
+            // New public workflow: no phrase, no typed confirmation. Preserve the
+            // legacy regression above, then exercise the new path on the same fresh database.
+            val portable = File.createTempFile("site_portable_", ".njbak", app.cacheDir)
+            val damaged = File.createTempFile("site_damaged_", ".njbak", app.cacheDir)
+            try {
+                val portableUri = Uri.fromFile(portable)
+                val portableExport = manager.createBackup(portableUri)
+                assertEquals("NJWPORT1", portable.inputStream().use {
+                    val bytes = ByteArray(8)
+                    java.io.DataInputStream(it).readFully(bytes)
+                    String(bytes, Charsets.US_ASCII)
+                })
+                val portablePreview = manager.inspectBackup(portableUri)
+                assertEquals(portableExport, portablePreview)
+                assertTrue(runCatching { manager.inspectBackup(uri) }.isFailure)
+                add(first, 2, "portable-later-delivery")
+                assertEquals(14L, dao.currentBalance(id, first.id))
+                assertTrue(runCatching {
+                    manager.restoreBackup(portableUri, portablePreview, confirmed = false)
+                }.isFailure)
+                portable.copyTo(damaged, overwrite = true)
+                java.io.RandomAccessFile(damaged, "rw").use {
+                    it.seek(it.length() - 1)
+                    val byte = it.read()
+                    it.seek(it.length() - 1)
+                    it.write(byte xor 1)
+                }
+                assertTrue(runCatching {
+                    manager.restoreBackup(Uri.fromFile(damaged), portablePreview, confirmed = true)
+                }.isFailure)
+                assertEquals(14L, dao.currentBalance(id, first.id))
+                val portableOutcome = manager.restoreBackup(portableUri, portablePreview, confirmed = true)
+                assertEquals(portablePreview.manifest.backupId, portableOutcome.restoredBackupId)
+                assertEquals(12L, dao.currentBalance(id, first.id))
+                assertEquals(4L, dao.currentBalance(id, second.id))
+                assertEquals(1440L, db.financialDao().currentDebt(id))
+                assertEquals(savedRows, dao.readSiteHistory(id))
+                assertEquals("NJR3", File(portableOutcome.encryptedRescuePath).inputStream().use {
+                    val bytes = ByteArray(4)
+                    java.io.DataInputStream(it).readFully(bytes)
+                    String(bytes, Charsets.US_ASCII)
+                })
+                assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
+            } finally {
+                portable.delete()
+                damaged.delete()
+            }
+
             // Reopen the actual database to prove persistence, not just cached UI values.
             db.close()
             opened = null
