@@ -1,20 +1,37 @@
-# ACmanger — نجم واي فاي
+# نجم واي فاي — Najimwifi
 
-Android Kotlin starter project imported from the supplied archive. The package ID remains `com.najimwifi.app`. The app currently contains a basic activity and layout, not a complete Wi-Fi or accounting system.
+المصدر الإنتاجي لتطبيق Android مستقل لإدارة كروت الإنترنت والعهدة والمحاسبة والديون. يدعم العربية، والنسخ الاحتياطي المشفر محليًا وإلى مجلد التطبيق الخاص في Google Drive.
 
-## Build
+## بنية الإنتاج
 
-Requires JDK 21 and Android SDK 36. The included Gradle wrapper is 9.6.1; AGP is 9.3.1.
+- `app/src/main`: واجهات التطبيق، الحسابات، Room، تشفير SQLCipher، النسخ الاحتياطي وGoogle Drive.
+- `app/src/release`: استبعاد مكونات سجلات بيئات التطوير من Manifest إصدار النشر.
+- `app/src/test` و`app/src/androidTest`: اختبارات القواعد والاستعادة والقاعدة والواجهات.
+- `app/schemas`: مخطط Room ومراجع الترحيل، يُحفظ دون تغيير.
+- `.github/workflows/android-ci.yml`: مسارا Android Core وAndroid Release بالتوازي؛ الاختبارات قبل بناء APK، مع التحقق من شهادة توقيع المالك وSHA-256.
+- CI يستخدم أسرار GitHub Actions: `KEYSTORE_BASE64` و`KEYSTORE_PASSWORD` و`KEY_ALIAS` و`KEY_PASSWORD`. لا تحفظ بيانات التوقيع في المستودع.
 
-```sh
-./gradlew :app:lintDebug :app:testDebugUnitTest
-./gradlew :app:assembleDebug :app:assembleRelease
+## فصل وضع التطوير عن إصدار النشر
+
+النسخة **Release** لا تعرض لوحة التشخيص والأداء ولا بصمة SHA-1 وتعليمات إعداد OAuth داخل التطبيق، ولا تسجّل قياسات `NajimPerf` في Logcat. يحتفظ وضع **Debug** بهذه الأدوات للاختبار فقط.
+
+إصدار Release يستخدم R8 وهو غير قابل للتنقيح (`debuggable=false`) ويستبعد مكونات LogSender الخاصة ببيئة التطوير. لا يحتوي المصدر على مفتاح توقيع أو كلمات مرور.
+
+## أوامر البناء
+
+```bash
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleRelease
+./gradlew :app:bundleRelease
 ```
 
-The original archive has no unit or instrumented test sources. A successful build is not evidence of complete application functionality.
+**إصدار Release لن يُوقَّع إلا بعد تزويده بمفتاح المالك الحقيقي وبيانات توقيعه.** يمكن استخدام `keystore.properties.example` كقالب في جذر المشروع، أو أسرار البيئة المحمية. المخرجات APK وAAB داخل `app/build/outputs/` بعد نجاح البناء.
 
-## Signing
+## متطلبات التفعيل والاعتماد
 
-The supplied private keystore and release.properties were excluded. For local release signing, copy release.properties.example to release.properties and provide your own key path and credentials locally. Both the key and real properties must remain outside Git. Until a key is configured, the release APK is unsigned. Debug is signed with the standard development key.
+- يحتفظ التطبيق بمعرّف الحزمة `com.najimwifi.app`، وبنسخة أولية `versionCode=1` و`versionName=1.0`؛ يجب تحديث رقم النسخة بما يتوافق مع تاريخ نشر التطبيق قبل رفع أي تحديث جديد.
+- نجاح Google Drive يعتمد على تفعيل Drive API، وعميل Android OAuth مُطابق لتوقيع APK النهائي، وموافقة المستخدم. لا يحتوي المصدر على بيانات اعتماد لخادم خارجي.
+- لا يُعد نجاح الفحوص المصدرية بديلًا عن بناء Release موقّع وتجربة التحديث والاستعادة وعمليات المحاسبة على جهاز حقيقي.
+- لا تغيّر توقيع تطبيق مثبت دون التحقق من طريقة نقل البيانات أولًا؛ شهادة Debug لا توافق شهادة Release عادةً.
 
-GitHub Actions runs Android Core and Android Release in parallel. Release runs lint and unit-test tasks before APK packaging. It requires repository Actions secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. Signing credentials are passed only to the release-signing step via environment variables; the temporary keystore is deleted. The release APK certificate must match the owner keystore, otherwise the job fails. Debug retains the development signature. The two APKs and SHA256SUMS.txt are uploaded only after successful validation. Pull requests from forks cannot use owner signing secrets. Do not merge a release change without both successful jobs.
+التفاصيل الخاصة بمالك المشروع في `docs/RELEASE_AND_DRIVE_SETUP_AR.md` وأمن البيانات في `docs/SECURITY_AND_BACKUP.md`.

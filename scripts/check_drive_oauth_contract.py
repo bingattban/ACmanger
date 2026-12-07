@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Static contract checks, not an Android build or live OAuth/Drive verification."""
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+src = root / 'app/src/main/java/com/najimwifi/app'
+auth = (src / 'backup/DriveAuthorization.kt').read_text()
+ui = (src / 'ui/settings/BackupSettingsSection.kt').read_text()
+logs = (src / 'diagnostics/NajimDiagnostics.kt').read_text()
+fingerprint = (src / 'backup/DriveSigningFingerprint.kt').read_text()
+msg = (src / 'backup/DriveAuthMessages.kt').read_text()
+assert 'https://www.googleapis.com/auth/drive.appdata' in auth
+assert 'getAuthorizationResultFromIntent' in auth
+assert 'ApiException' in auth and 'fun statusCode(error' in auth
+assert 'outcome.data != null' in ui and 'outcome.resultCode' in ui
+assert 'authIssue' in ui and 'installedSha1' in ui
+assert 'نسخ بصمة SHA-1' in ui
+assert 'GET_SIGNING_CERTIFICATES' in fingerprint
+assert 'تفويض Drive' in logs and 'googleCode' in logs
+assert 'accessToken' not in logs and 'accessToken' not in ui
+assert '10 ->' in msg and '7 ->' in msg and '16 ->' in msg
+assert (root/'docs/GOOGLE_DRIVE_OAUTH_SETUP_AR.md').is_file()
+assert not list(root.rglob('*.keystore')) and not list(root.rglob('*.jks'))
+print('PASS: OAuth diagnostics, installed certificate SHA-1, no token logs, no private signing keys')

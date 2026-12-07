@@ -32,10 +32,33 @@ jobs:
               ET.parse(path)
           assert pathlib.Path('gradle/wrapper/gradle-wrapper.jar').is_file()
           PY
+      - name: Run project structural checks
+        run: |
+          set -euo pipefail
+          for check in scripts/*.py; do python3 "$check"; done
       - name: Prepare and validate hosted Android SDK
         run: bash ci/prepare-android-sdk.sh
       - name: Lint and unit test tasks
-        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+      - name: Show complete lint diagnostics on failure
+        if: failure()
+        run: |
+          if [[ -d app/build ]]; then
+            while IFS= read -r -d '' report; do
+              printf '\n--- %s ---\n' "$report"
+              grep -n -A 4 -B 1 'Error:' "$report" || true
+            done < <(find app/build -type f -name 'lint-results*.txt' -print0)
+          fi
+      - name: Upload verification reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports-${{ github.job }}
+          path: |
+            app/build/reports/lint-results*
+            app/build/intermediates/lint_intermediate_text_report/**/*.txt
+            app/build/test-results/**/*.xml
+          if-no-files-found: ignore
   release:
     name: Android Release
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -47,10 +70,33 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Run project structural checks
+        run: |
+          set -euo pipefail
+          for check in scripts/*.py; do python3 "$check"; done
       - name: Prepare and validate hosted Android SDK
         run: bash ci/prepare-android-sdk.sh
       - name: Tests before APK packaging
         run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest
+      - name: Show complete lint diagnostics on failure
+        if: failure()
+        run: |
+          if [[ -d app/build ]]; then
+            while IFS= read -r -d '' report; do
+              printf '\n--- %s ---\n' "$report"
+              grep -n -A 4 -B 1 'Error:' "$report" || true
+            done < <(find app/build -type f -name 'lint-results*.txt' -print0)
+          fi
+      - name: Upload verification reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-reports-${{ github.job }}
+          path: |
+            app/build/reports/lint-results*
+            app/build/intermediates/lint_intermediate_text_report/**/*.txt
+            app/build/test-results/**/*.xml
+          if-no-files-found: ignore
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
       - name: Build owner-signed release APK
@@ -59,7 +105,6 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          ACM_REQUIRE_SIGNING: 'true'
         run: |
           set -euo pipefail
           for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -69,12 +114,15 @@ jobs:
             fi
           done
           umask 077
-          export ACM_SIGNING_STORE_FILE="$RUNNER_TEMP/acm-owner-release.keystore"
-          trap 'rm -f -- "$ACM_SIGNING_STORE_FILE"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ACM_SIGNING_STORE_FILE"
-          test -s "$ACM_SIGNING_STORE_FILE"
+          export NAJIM_RELEASE_STORE_FILE="$RUNNER_TEMP/acm-owner-release.keystore"
+          trap 'rm -f -- "$NAJIM_RELEASE_STORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$NAJIM_RELEASE_STORE_FILE"
+          test -s "$NAJIM_RELEASE_STORE_FILE"
           unset KEYSTORE_BASE64
-          expected="$(keytool -exportcert -alias "$KEY_ALIAS" -keystore "$ACM_SIGNING_STORE_FILE" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          export NAJIM_RELEASE_STORE_PASSWORD="$KEYSTORE_PASSWORD"
+          export NAJIM_RELEASE_KEY_ALIAS="$KEY_ALIAS"
+          export NAJIM_RELEASE_KEY_PASSWORD="$KEY_PASSWORD"
+          expected="$(keytool -exportcert -alias "$KEY_ALIAS" -keystore "$NAJIM_RELEASE_STORE_FILE" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
           ./gradlew --no-daemon :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
           test -s "$apk"

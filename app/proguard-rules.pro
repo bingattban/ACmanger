@@ -1,21 +1,17 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Najim WiFi: targeted production rules. Keep optimization enabled.
+# Android/Room/WorkManager/Google dependencies contribute their own rules.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Room may resolve the generated database implementation by its exact name.
+-keep class com.najimwifi.app.data.local.NajimDatabase_Impl { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# WorkManager instantiates worker classes by name after process death.
+-keep class com.najimwifi.app.backup.BackupWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep line information for owner-held retrace mapping files.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Do NOT use -dontwarn or broad -keep class com.najimwifi.app.** here.
+# Any R8 missing-class diagnostics require a specific dependency/rule review.
