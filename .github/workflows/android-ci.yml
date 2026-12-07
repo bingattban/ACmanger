@@ -57,7 +57,8 @@ jobs:
           disable-animations: true
           script: >-
             ./gradlew --no-daemon :app:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=com.najimwifi.app.data.SiteHistoryArchiveTest,com.najimwifi.app.data.ManualBalanceTransactionTest,com.najimwifi.app.data.SiteWorkflowIntegrationTest,com.najimwifi.app.backup.BackupLedgerInvariantTest,com.najimwifi.app.backup.EncryptedDatabaseTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.najimwifi.app.data.SiteHistoryArchiveTest,com.najimwifi.app.data.ManualBalanceTransactionTest,com.najimwifi.app.data.SiteWorkflowIntegrationTest,com.najimwifi.app.backup.BackupLedgerInvariantTest,com.najimwifi.app.backup.EncryptedDatabaseTest,com.najimwifi.app.backup.SiteBackupRoundTripTest
+            -Pandroid.testInstrumentationRunnerArguments.allowFreshBackupTest=true
       - name: Verify executed instrumentation reports
         run: python3 ci/verify-instrumentation-results.py
       - name: Preserve Android integration reports
