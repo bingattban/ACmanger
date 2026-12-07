@@ -133,7 +133,7 @@ class SiteBackupRoundTripTest {
             assertEquals(16L, dao.currentBalance(id, first.id))
             assertEquals(3L, dao.currentBalance(id, second.id))
             assertTrue(runCatching {
-                manager.restoreBackup(uri, "wrong backup phrase 2026".toCharArray(), preview, "استعادة")
+                manager.restoreLegacyBackup(uri, "wrong backup phrase 2026".toCharArray(), preview, confirmed = true)
             }.isFailure)
             assertEquals(16L, dao.currentBalance(id, first.id))
             assertTrue(dao.readSiteHistory(id).isEmpty())
