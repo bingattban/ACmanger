@@ -126,6 +126,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 if (e is com.najimwifi.app.backup.DriveHttpException && e.status == 401) {
                     token = null
                     versions = emptyList()
+                    authIssue = "انتهت صلاحية الاتصال بـ Google Drive؛ أعد الربط."
                 }
                 issue = "فشل $action: " + backupFailureMessage(e)
             } 
@@ -177,6 +178,11 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         token = null
         authIssue = null
         versions = emptyList()
+        if (busy) {
+            authorizing = false
+            authIssue = "لم يُتحقق من اتصال Drive بسبب عملية أخرى. أعد الربط بعد انتهائها."
+            return
+        }
         authorizing = true
         task("الاتصال بـ Google Drive") {
             try {
@@ -184,6 +190,13 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 versions = remote
                 token = access
                 notice = "تم الاتصال بـ Google Drive بنجاح؛ عدد النسخ المتاحة: ${remote.size}"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A granted OAuth token alone does not prove Drive is reachable.
+                // Keep a safe, actionable failure visible even after the result dialog closes.
+                authIssue = driveVerificationFailure(failure)
+                throw failure
             } finally { authorizing = false }
         }
     }
@@ -292,12 +305,19 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         ) { Text("تصدير نسخة احتياطية إلى الهاتف", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
         
         OutlinedButton(
-            enabled = !busy, onClick = { openLocal.launch(arrayOf("*/*")) },
+            enabled = !busy && !authorizing, onClick = { openLocal.launch(arrayOf("*/*")) },
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
         ) { Text("استرداد نسخة من الهاتف", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Text("Google Drive — مجلد التطبيق المخفي", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        DriveConnectionStatusCard(
+            authorizing = authorizing,
+            verifying = authorizing && busy,
+            verified = token != null,
+            hasFailure = authIssue != null,
+            versionCount = versions.size
+        )
         
         FilledTonalButton(
             enabled = !busy && !authorizing,
@@ -338,7 +358,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         ) {
             Icon(Icons.Rounded.Cloud, null)
             Text(
-                if (authorizing) "  جارٍ طلب تفويض Google..." else if (token == null) "  الاتصال بـ Google Drive" else "  تجديد تفويض Drive",
+                if (authorizing && busy) "  جارٍ التحقق من الاتصال..." else if (authorizing) "  جارٍ طلب تفويض Google..." else if (token == null) "  الاتصال بـ Google Drive" else "  تجديد تفويض Drive",
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold
             )
         }
@@ -482,7 +502,6 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         
         TextButton(onClick = { currentStatus = scheduler.status() }) { Text("تحديث حالة آخر نسخة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
         
-        if (token != null) Text("آخر تحقق: اتصال ناجح بـ Google Drive", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
         if (restartNeeded) { Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) { Text("نجحت الاستعادة. أغلق التطبيق وافتحه مجددًا لتحديث جميع الشاشات.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium) } }
     }
 
