@@ -9,11 +9,17 @@ root = Path(__file__).resolve().parents[1]
 wrapper = root / "ci/gradle-verification.sh"
 workflow = (root / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
 assert workflow.count("run: bash ci/gradle-verification.sh ") == 2
+assert workflow.count("cache: gradle") == 2
+assert workflow.count("cache-dependency-path: |") == 2
+settings = (root / "settings.gradle.kts").read_text(encoding="utf-8")
+assert settings.count('excludeGroupByRegex("org[.]jetbrains[.]kotlin([.].*)?")') == 2
+assert 'useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:$version")' in settings
 mock = """#!/usr/bin/env bash
 n=0
 [[ ! -f calls ]] || n=$(cat calls)
 n=$((n+1))
 echo "$n" > calls
+printf "%s\\n" "$*" >> args.log
 case "$MODE" in
     recover|direct_recover) if (( n > 1 )); then exit 0; fi ;;
     always|direct_always) ;;
@@ -52,4 +58,10 @@ for mode, expected_rc, expected_calls in [
         )
         assert result.returncode == expected_rc, (mode, result.stdout)
         assert int((folder / "calls").read_text()) == expected_calls, (mode, result.stdout)
+        calls = (folder / "args.log").read_text().splitlines()
+        assert len(calls) == expected_calls, (mode, calls)
+        for index, args in enumerate(calls):
+            assert (("--refresh-dependencies" in args) == (index > 0)), (mode, args)
+            assert (("--info" in args) == (index == 2)), (mode, args)
+            assert ":app:testDebugUnitTest" in args, (mode, args)
 print("PASS: 10 CI retry scenarios; real task failures never retried or suppressed")
