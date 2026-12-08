@@ -1,20 +1,18 @@
 package com.najimwifi.app.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ConfirmationNumber
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +24,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.najimwifi.app.ui.theme.tabularNumbers
+import com.najimwifi.app.ui.theme.westernDigits
 
 val PACKAGE_CARD_WIDTH = 90.dp
 val PACKAGE_CARD_HEIGHT = 115.dp
@@ -45,57 +45,50 @@ fun PackageBalanceCard(
     cardHeight: Dp = PACKAGE_CARD_HEIGHT
 ) {
     val accent = Color(if (colorArgb ushr 24 == 0) colorArgb or 0xFF000000.toInt() else colorArgb)
-    Card(
+    Surface(
         modifier = modifier
             .size(width = cardWidth, height = cardHeight)
             .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)),
-        shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 4.dp else 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(if (compact) 12.dp else 14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = if (selected) BorderStroke(2.dp, accent) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                Modifier.size(26.dp)
-                    .background(accent.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().height(3.dp).background(accent))
+            Column(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    Icons.Rounded.ConfirmationNumber,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(16.dp)
+                Text(
+                    westernDigits(packageName),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    westernDigits(displayValue),
+                    style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (selected) "✓ محددة" else westernDigits(caption),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                packageName,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                displayValue,
-                style = MaterialTheme.typography.titleMedium,
-                color = accent,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                if (selected) "✓ محددة" else caption,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
