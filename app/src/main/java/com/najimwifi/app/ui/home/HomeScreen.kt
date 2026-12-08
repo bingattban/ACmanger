@@ -24,14 +24,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,13 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.ui.theme.CustomerAvatar
 import com.najimwifi.app.ui.management.ManagementViewModel
 import com.najimwifi.app.ui.theme.StitchEmptyState
-import com.najimwifi.app.ui.theme.StitchTag
 import com.najimwifi.app.ui.theme.westernDigits
+import com.najimwifi.app.ui.theme.formatGroupedNumber
+import com.najimwifi.app.ui.theme.najimCardBorder
+import com.najimwifi.app.ui.theme.softOutlinedTextFieldColors
+import com.najimwifi.app.ui.theme.tabularNumbers
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -101,45 +100,31 @@ fun HomeScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 16.dp, bottom = 16.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 24.dp)
     ) {
         item(key = "month", contentType = "header") {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات")
-                        }
-                    }
-                    StitchTag(
-                        "إدارة المبيعات",
-                        color = MaterialTheme.colorScheme.primary,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                    StitchTag(
-                        month,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("إدارة المبيعات", style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                    Text("مبيعات شهر $month", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "مبيعات شهر $month",
-                    style = MaterialTheme.typography.headlineLarge, // Tajawal Bold
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = najimCardBorder()
+                ) {
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات")
+                    }
+                }
             }
         }
         item(key = "counters", contentType = "packages") {
@@ -180,7 +165,7 @@ fun HomeScreen(
                                 group.forEach { item ->
                                     PackageBalanceCard(
                                         packageName = item.pkg.name,
-                                        displayValue = item.quantity.toString(),
+                                        displayValue = formatGroupedNumber(item.quantity.toLong()),
                                         colorArgb = item.pkg.colorArgb,
                                         compact = true
                                     )
@@ -226,12 +211,7 @@ fun HomeScreen(
                             Icon(Icons.Rounded.Close, contentDescription = "مسح البحث")
                         }
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                    ),
+                    colors = softOutlinedTextFieldColors(),
                     shape = RoundedCornerShape(12.dp)
                 )
             }
@@ -273,17 +253,17 @@ fun HomeScreen(
             }
         }
         items(customers, key = { it.customer.id }, contentType = { "customer_row" }) { row ->
-            Card(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onOpenCustomer(row.customer.id) },
-                shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp), // Soft shadow
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface) // Pure white
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = najimCardBorder()
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CustomerAvatar(row.customer.name)
@@ -301,15 +281,15 @@ fun HomeScreen(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (row.cardCount > 0) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Text(
-                            "${row.cardCount} كرت",
+                            "${formatGroupedNumber(row.cardCount.toLong())} كرت",
                             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.tabularNumbers(),
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (row.cardCount > 0) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Icon(
