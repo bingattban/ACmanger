@@ -17,7 +17,7 @@ for attempt in 1 2 3; do
     if (( rc == 0 )); then exit 0; fi
     if (( attempt == 3 )) ||
        ! grep -F "Plugin [id: 'org.jetbrains.kotlin.plugin.compose'" "$log" | grep -Fq "was not found" ||
-       ! grep -Fq "could not resolve plugin artifact 'org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:" "$log" ||
+       ! grep -Eq "could not resolve plugin artifact '(org[.]jetbrains[.]kotlin[.]plugin[.]compose:org[.]jetbrains[.]kotlin[.]plugin[.]compose[.]gradle[.]plugin|org[.]jetbrains[.]kotlin:compose-compiler-gradle-plugin):" "$log" ||
        grep -Eq '^[[:space:]]*> Task |^[[:space:]]*Execution failed for task|^[[:space:]]*[0-9]+ actionable tasks:|There were failing tests|Tests failed' "$log"; then
         exit "$rc"
     fi
