@@ -41,7 +41,7 @@ class DriveAuthorization(context: Context) {
             .build()
     )
 
-    private fun request(accountName: String): AuthorizationRequest {
+    internal fun request(accountName: String): AuthorizationRequest {
         require(accountName.isNotBlank()) { "اختر حساب Google أولًا" }
         return AuthorizationRequest.builder()
             .setAccount(Account(accountName, "com.google"))
