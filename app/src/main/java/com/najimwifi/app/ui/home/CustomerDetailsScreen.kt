@@ -132,7 +132,11 @@ fun CustomerDetailsScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("إجمالي الكروت", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatGroupedNumber(state.packages.sumOf { it.quantity }),
+                            Text(remember(state.packages) {
+                                runCatching {
+                                    formatGroupedNumber(state.packages.fold(0L) { total, row -> Math.addExact(total, row.quantity) })
+                                }.getOrDefault("يتجاوز نطاق العرض")
+                            },
                                 style = MaterialTheme.typography.headlineSmall.tabularNumbers(),
                                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
