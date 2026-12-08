@@ -2,6 +2,8 @@ package com.najimwifi.app.ui.settings
 
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
+import com.najimwifi.app.ui.theme.najimCardBorder
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -341,7 +343,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             )
         }
         authIssue?.let { message ->
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f))) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(message, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
                     if (BuildConfig.DEBUG) {
@@ -353,7 +355,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
         
         if (BuildConfig.DEBUG && authIssue != null && installedSha1 != null) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, border = najimCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("بصمة SHA-1 لشهادة توقيع هذا التطبيق المثبت", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Text(installedSha1, style = MaterialTheme.typography.bodySmall)
@@ -406,9 +408,10 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
 
         versions.forEach { item ->
             Card(
-                Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = najimCardBorder()
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -530,7 +533,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             title = { Text("تم فحص النسخة بنجاح — معاينة الاسترداد", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, border = najimCardBorder()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("المعرّف: ${ready.manifest.backupId}", style = MaterialTheme.typography.bodyMedium)
                             Text("تاريخ النسخة: ${java.time.Instant.ofEpochMilli(ready.manifest.createdAtMillis)}", style = MaterialTheme.typography.bodyMedium)
@@ -544,7 +547,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                         Text("جارٍ استرداد البيانات...")
                     }
                     Text(if (ready.includesPreferences) "تحتوي النسخة على اسم المنشأة وإعدادات متوافقة مع هذا الإصدار." else "نسخة قديمة: تحتوي على قاعدة البيانات فقط؛ ستبقى إعدادات هذا الجهاز دون تغيير.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f))) {
                         Text("ستُستبدل بيانات المشروع الحالية بالكامل. تُنشأ نسخة إنقاذ مشفرة أولًا. لن تتغير كلمة دخول التطبيق أو مفتاح SQLCipher أو صلاحيات Google. قد تتطلب الإعدادات إعادة فتح التطبيق لتحديث الواجهات.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -567,7 +570,8 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 ) { Text("تأكيد الاستعادة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(enabled = !busy, onClick = { clearPending(); notice = "أُلغي الاسترداد؛ لم تتغير البيانات" }) { Text("إلغاء", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) } },
-            shape = RoundedCornerShape(24.dp)
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface
         )
     }
 
