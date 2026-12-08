@@ -5,9 +5,10 @@ import com.najimwifi.app.ui.theme.softOutlinedTextFieldColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,14 +38,14 @@ fun CustomerEditorDialog(
         title = { 
             Text(
                 if (original == null) "إضافة عميل" else "تعديل العميل",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             ) 
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
@@ -60,8 +61,10 @@ fun CustomerEditorDialog(
                 )
             }
         },
-        confirmButton = { 
-            TextButton(
+        confirmButton = {
+            Button(
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 enabled = !busy && name.isNotBlank() && location.isNotBlank(),
                 onClick = { onSave(CustomerDraft(name.trim(), location.trim(), original?.phone)) }
             ) { 
@@ -81,6 +84,7 @@ fun CustomerEditorDialog(
                 ) 
             } 
         },
-        shape = RoundedCornerShape(24.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }
