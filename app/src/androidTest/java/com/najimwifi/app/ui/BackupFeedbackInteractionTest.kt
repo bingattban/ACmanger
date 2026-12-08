@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.najimwifi.app.ui.settings.BackupFeedbackDialog
+import com.najimwifi.app.ui.settings.DriveConnectionStatusCard
 import com.najimwifi.app.ui.theme.NajimWifiTheme
 import org.junit.Rule
 import org.junit.Test
@@ -45,4 +46,34 @@ class BackupFeedbackInteractionTest {
         compose.onNodeWithText("حسنًا").performClick()
         compose.onNodeWithText("فشلت العملية").assertDoesNotExist()
     }
+
+    @Test fun driveStatusDistinguishesConsentFromVerifiedAccess() {
+        val stage = mutableStateOf(0)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                NajimWifiTheme {
+                    DriveConnectionStatusCard(
+                        authorizing = stage.value in 1..2,
+                        verifying = stage.value == 2,
+                        verified = stage.value == 3,
+                        hasFailure = stage.value == 4,
+                        versionCount = 0
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("لم يُتحقق من الاتصال في هذه الجلسة").assertIsDisplayed()
+        compose.runOnIdle { stage.value = 1 }
+        compose.onNodeWithText("بانتظار اكتمال تفويض Google").assertIsDisplayed()
+        compose.runOnIdle { stage.value = 2 }
+        compose.onNodeWithText("جارٍ التحقق من الوصول إلى مجلد النسخ").assertIsDisplayed()
+        compose.onNodeWithText("تم التحقق من الاتصال بـ Google Drive").assertDoesNotExist()
+        compose.runOnIdle { stage.value = 4 }
+        compose.onNodeWithText("لم يتم تأكيد الاتصال").assertIsDisplayed()
+        compose.onNodeWithText("عدد النسخ المتاحة: 0").assertDoesNotExist()
+        compose.runOnIdle { stage.value = 3 }
+        compose.onNodeWithText("تم التحقق من الاتصال بـ Google Drive").assertIsDisplayed()
+        compose.onNodeWithText("عدد النسخ المتاحة: 0").assertIsDisplayed()
+    }
+
 }
