@@ -5,8 +5,13 @@ set -euo pipefail
 log="$(mktemp)"
 trap 'rm -f -- "$log"' EXIT
 for attempt in 1 2 3; do
+    # A failed repository lookup can remain cached. Revalidate it only after
+    # the narrowly classified configuration failure below, not on normal runs.
+    retry_flags=()
+    if (( attempt > 1 )); then retry_flags+=(--refresh-dependencies); fi
+    if (( attempt == 3 )); then retry_flags+=(--info); fi
     set +e
-    ./gradlew --no-daemon --console=plain "$@" 2>&1 | tee "$log"
+    ./gradlew --no-daemon --console=plain "${retry_flags[@]}" "$@" 2>&1 | tee "$log"
     statuses=("${PIPESTATUS[@]}")
     set -e
     rc="${statuses[0]}"

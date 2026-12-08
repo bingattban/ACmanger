@@ -28,6 +28,7 @@ required_visual_methods = {
     "com.najimwifi.app.ui.VisualUiAcceptanceTest": {
         "packageCardsKeepDimensionsRtlOrderAndSelectionAcrossModes",
         "appContentReservesChangingSystemInsetsInRtl",
+        "packageGridReflowsAndCentersPartialRowsWithoutChangingTileSize",
     },
 }
 seen_visual_methods = {name: set() for name in required_visual_methods}
