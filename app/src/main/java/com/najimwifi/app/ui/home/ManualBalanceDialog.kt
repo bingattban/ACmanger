@@ -1,6 +1,8 @@
 package com.najimwifi.app.ui.home
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.BorderStroke
 import com.najimwifi.app.ui.theme.najimCardBorder
@@ -47,7 +49,7 @@ fun ManualBalanceDialog(
         shape = RoundedCornerShape(20.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         text = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow, border = najimCardBorder()) {
@@ -58,11 +60,11 @@ fun ManualBalanceDialog(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(increase, { increase = asciiNumberInput(it); decrease = ""; operationId = UUID.randomUUID().toString() },
-                        modifier = Modifier.weight(1f).testTag("site-manual-increase"), placeholder = { Text("زيادة") },
+                        modifier = Modifier.weight(1f).testTag("site-manual-increase"), label = { Text("زيادة") }, placeholder = { Text("0") },
                         enabled = editable && allowIncrease, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(12.dp), colors = softOutlinedTextFieldColors())
                     OutlinedTextField(decrease, { decrease = asciiNumberInput(it); increase = ""; operationId = UUID.randomUUID().toString() },
-                        modifier = Modifier.weight(1f).testTag("site-manual-decrease"), placeholder = { Text("نقصان") },
+                        modifier = Modifier.weight(1f).testTag("site-manual-decrease"), label = { Text("نقصان") }, placeholder = { Text("0") },
                         enabled = editable, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(12.dp), colors = softOutlinedTextFieldColors())
                 }

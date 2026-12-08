@@ -12,11 +12,24 @@ required = {
     "com.najimwifi.app.backup.SiteBackupRoundTripTest",
     "com.najimwifi.app.ui.SiteComposeInteractionTest",
     "com.najimwifi.app.ui.BackupFeedbackInteractionTest",
+    "com.najimwifi.app.ui.RtlNavigationTest",
+    "com.najimwifi.app.ui.VisualUiAcceptanceTest",
 }
 required_ui_methods = {
     "siteActionsAndHistoryRemovalThroughRealCompose",
     "deliverySingleAndAllSettlementThroughRealCompose",
 }
+required_visual_methods = {
+    "com.najimwifi.app.ui.RtlNavigationTest": {
+        "onlyHomeAndSettingsRemainAccessibleAsRootRoutes",
+        "packageCardsFollowApprovedDimensions",
+        "arabicLocaleResolvesRtl",
+    },
+    "com.najimwifi.app.ui.VisualUiAcceptanceTest": {
+        "packageCardsKeepDimensionsRtlOrderAndSelectionAcrossModes",
+    },
+}
+seen_visual_methods = {name: set() for name in required_visual_methods}
 seen_ui_methods = set()
 seen_backup_feedback = False
 seen = set()
@@ -31,6 +44,8 @@ for report in Path("app/build/outputs/androidTest-results/connected").rglob("*.x
             seen_ui_methods.add(case.get("name"))
         if name == "com.najimwifi.app.ui.BackupFeedbackInteractionTest" and case.get("name") == "successAndFailureRemainUntilAcknowledged":
             seen_backup_feedback = True
+        if name in seen_visual_methods:
+            seen_visual_methods[name].add(case.get("name"))
         if name in required:
             seen.add(name)
             count += 1
@@ -40,6 +55,10 @@ if missing:
 missing_ui = required_ui_methods - seen_ui_methods
 if missing_ui:
     raise SystemExit(f"Missing executed Compose acceptance methods: {sorted(missing_ui)}")
+for name, methods in required_visual_methods.items():
+    missing_visual = methods - seen_visual_methods[name]
+    if missing_visual:
+        raise SystemExit(f"Missing executed visual acceptance methods in {name}: {sorted(missing_visual)}")
 if not seen_backup_feedback:
     raise SystemExit("Missing executed backup feedback interaction test")
 print(f"PASS: {count} device test cases across {len(seen)} required classes.")
