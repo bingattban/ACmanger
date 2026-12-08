@@ -2,7 +2,16 @@ package com.najimwifi.app.ui.management
 
 import com.najimwifi.app.ui.theme.softOutlinedTextFieldColors
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.luminance
+import com.najimwifi.app.ui.theme.najimCardBorder
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -64,14 +75,14 @@ fun PackageEditorDialog(
         title = { 
             Text(
                 if (original == null) "إضافة فئة" else "تعديل الفئة",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             ) 
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
@@ -101,19 +112,27 @@ fun PackageEditorDialog(
                         ) {
                             set.forEach { candidate ->
                                 val unavailable = existingPackages.any { it.id != original?.id && it.colorArgb == candidate }
+                                val selected = candidate == color
+                                val swatch = Color(candidate)
+                                val symbolColor = if (swatch.luminance() > 0.179f) Color.Black else Color.White
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .alpha(if (unavailable) 0.48f else 1f)
                                         .clip(RoundedCornerShape(12.dp))
                                         .border(
                                             width = if (candidate == color) 3.dp else 1.dp,
                                             color = if (candidate == color) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                             shape = RoundedCornerShape(12.dp)
                                         )
-                                        .padding(4.dp)
-                                        .background(Color(candidate), RoundedCornerShape(8.dp))
                                         .clickable(enabled = !unavailable) { color = candidate }
-                                )
+                                        .padding(4.dp)
+                                        .background(swatch, RoundedCornerShape(8.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) Icon(Icons.Rounded.Check, contentDescription = "محدد", tint = symbolColor, modifier = Modifier.size(20.dp))
+                                    else if (unavailable) Icon(Icons.Rounded.Block, contentDescription = "مستخدم", tint = symbolColor, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -121,7 +140,8 @@ fun PackageEditorDialog(
                 if (duplicate) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
                     ) {
                         Text(
                             "لا يسمح بتكرار الاسم أو القيمة أو اللون",
@@ -134,7 +154,8 @@ fun PackageEditorDialog(
                 if (original != null && original.generalSettlementPriceMinor != original.nominalValueMinor) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = najimCardBorder()
                     ) {
                         Text(
                             "سيُوحّد السعر المستقبلي لهذه الفئة مع قيمتها الجديدة؛ أما المحاسبات القديمة فتبقى بقيمتها التاريخية.",
@@ -146,8 +167,10 @@ fun PackageEditorDialog(
                 }
             }
         },
-        confirmButton = { 
-            TextButton(
+        confirmButton = {
+            Button(
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 enabled = valid && !busy, 
                 onClick = {
                     val safeAmount = requireNotNull(amount)
@@ -165,6 +188,7 @@ fun PackageEditorDialog(
                 Text("إلغاء", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) 
             } 
         },
-        shape = RoundedCornerShape(24.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }

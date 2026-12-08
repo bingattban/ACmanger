@@ -23,6 +23,7 @@ import com.najimwifi.app.ui.management.ManagementViewModel
 import com.najimwifi.app.ui.management.PackageEditorDialog
 import com.najimwifi.app.ui.management.PackageListScreen
 import com.najimwifi.app.ui.management.RemovalDialog
+import com.najimwifi.app.ui.theme.najimCardBorder
 
 enum class CatalogAction { ADD_CUSTOMER, EDIT_CUSTOMERS, ADD_PACKAGE, EDIT_PACKAGES }
 
@@ -51,7 +52,8 @@ fun HomeCatalogDialogs(
             Surface(
                 modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.84f),
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.background
+                color = MaterialTheme.colorScheme.background,
+                border = najimCardBorder()
             ) {
                 when (action) {
                     CatalogAction.EDIT_CUSTOMERS -> CustomerListScreen(
