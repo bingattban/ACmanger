@@ -2,6 +2,10 @@ package com.najimwifi.app
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,8 +51,23 @@ fun NajimWifiApp() {
             }
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 // Wait for preferences to load: no onboarding flash or duplicate datastore collectors.
-                preferences?.let { RootNavGraph(settings = it, settingsStore = settingsStore) }
+                AppSafeContent {
+                    preferences?.let { RootNavGraph(settings = it, settingsStore = settingsStore) }
+                }
             }
         }
     }
+}
+
+/** Keep the background edge-to-edge, but reserve the live system-bar and cutout
+ * insets once for all destinations, including locked and onboarding screens.
+ * safeDrawing also protects content when the IME reduces available space.
+ */
+@Composable
+internal fun AppSafeContent(
+    modifier: Modifier = Modifier,
+    insets: WindowInsets = WindowInsets.safeDrawing,
+    content: @Composable () -> Unit
+) {
+    Box(modifier.fillMaxSize().windowInsetsPadding(insets)) { content() }
 }

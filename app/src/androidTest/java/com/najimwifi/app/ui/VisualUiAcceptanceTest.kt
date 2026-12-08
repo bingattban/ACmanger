@@ -1,6 +1,9 @@
 package com.najimwifi.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,10 +16,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.najimwifi.app.AppSafeContent
 import com.najimwifi.app.data.settings.AppearanceMode
 import com.najimwifi.app.ui.home.PackageBalanceCard
 import com.najimwifi.app.ui.theme.NajimWifiTheme
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,4 +84,45 @@ class VisualUiAcceptanceTest {
         compose.runOnIdle { appearance.value = AppearanceMode.LIGHT }
         verifyLayout()
     }
+
+    @Test fun appContentReservesChangingSystemInsetsInRtl() {
+        val top = mutableStateOf(36.dp)
+        val bottom = mutableStateOf(24.dp)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                NajimWifiTheme(AppearanceMode.LIGHT) {
+                    AppSafeContent(
+                        modifier = Modifier.testTag("safe-root"),
+                        insets = WindowInsets(left = 12.dp, top = top.value, right = 8.dp, bottom = bottom.value)
+                    ) {
+                        Box(Modifier.fillMaxSize().testTag("safe-content"))
+                    }
+                }
+            }
+        }
+
+        fun verify(expectedTop: Int, expectedBottom: Int) {
+            val root = compose.onNodeWithTag("safe-root").fetchSemanticsNode().boundsInRoot
+            val content = compose.onNodeWithTag("safe-content").fetchSemanticsNode().boundsInRoot
+            with(compose.density) {
+                assertEquals(12.dp.roundToPx().toFloat(), content.left - root.left, 1f)
+                assertEquals(8.dp.roundToPx().toFloat(), root.right - content.right, 1f)
+                assertEquals(expectedTop.dp.roundToPx().toFloat(), content.top - root.top, 1f)
+                assertEquals(expectedBottom.dp.roundToPx().toFloat(), root.bottom - content.bottom, 1f)
+            }
+        }
+
+        verify(36, 24)
+        compose.runOnIdle {
+            top.value = 48.dp
+            bottom.value = 96.dp
+        }
+        verify(48, 96)
+        compose.runOnIdle {
+            top.value = 0.dp
+            bottom.value = 0.dp
+        }
+        verify(0, 0)
+    }
+
 }
