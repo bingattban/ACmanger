@@ -12,7 +12,13 @@ pluginManagement {
         }
     }
     repositories {
-        google()
+        // Kotlin artifacts are published to Maven Central, not Google Maven.
+        // Avoid querying Google for them (including Compose compiler).
+        google {
+            content {
+                excludeGroupByRegex("org[.]jetbrains[.]kotlin([.].*)?")
+            }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -21,7 +27,13 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        google()
+        // Kotlin artifacts are published to Maven Central, not Google Maven.
+        // Avoid querying Google for them (including Compose compiler).
+        google {
+            content {
+                excludeGroupByRegex("org[.]jetbrains[.]kotlin([.].*)?")
+            }
+        }
         mavenCentral()
     }
 }
