@@ -19,5 +19,18 @@ assert 'تفويض Drive' in logs and 'googleCode' in logs
 assert 'accessToken' not in logs and 'accessToken' not in ui
 assert '10 ->' in msg and '7 ->' in msg and '16 ->' in msg
 assert (root/'docs/GOOGLE_DRIVE_OAUTH_SETUP_AR.md').is_file()
+assert 'setAccount(Account(accountName, "com.google"))' in auth
+assert 'setAlwaysShowAccountPicker(true)' in auth
+assert 'client.authorize(request())' not in auth
+assert 'tokenWithoutUi(accountName: String)' in auth
+assert 'تغيير حساب Google' in ui and 'AccountManager.KEY_ACCOUNT_NAME' in ui
+assert 'scheduler.scheduledAccount() != accountName' in ui
+worker = (src / 'backup/BackupWorker.kt').read_text()
+scheduler = (src / 'backup/BackupScheduler.kt').read_text()
+assert 'tokenWithoutUi(accountName)' in worker
+assert 'inputData.getString(BackupScheduler.ACCOUNT_KEY)' in worker
+assert 'scheduler.scheduledAccount() != accountName' in worker
+assert 'workDataOf(ACCOUNT_KEY to accountName)' in scheduler
+assert 'remove(ACCOUNT_KEY)' in scheduler
 assert not list(root.rglob('*.keystore')) and not list(root.rglob('*.jks'))
 print('PASS: OAuth diagnostics, installed certificate SHA-1, no token logs, no private signing keys')
