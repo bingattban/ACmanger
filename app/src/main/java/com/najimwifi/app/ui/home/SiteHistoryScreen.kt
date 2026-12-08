@@ -138,16 +138,14 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                         pending = SiteHistoryRemoval(null, emptySet(), visible.map { it.historyKey() }.toSet())
                     }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, if (visible.isNotEmpty() && !busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("تصفية السجل") }
                 }
-                items(details.packages.chunked(3)) { group ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                        group.forEach { entry ->
-                            val count = visible.count { it.packageId == entry.pkg.id }
-                            PackageBalanceCard(
-                                packageName = entry.pkg.name, displayValue = formatGroupedNumber(count.toLong()),
-                                colorArgb = entry.pkg.colorArgb, caption = "عملية",
-                                onClick = { packageId = entry.pkg.id }
-                            )
-                        }
+                if (details.packages.isNotEmpty()) item(key = "history-package-grid") {
+                    AdaptivePackageGrid(details.packages) { entry ->
+                        val count = visible.count { it.packageId == entry.pkg.id }
+                        PackageBalanceCard(
+                            packageName = entry.pkg.name, displayValue = formatGroupedNumber(count.toLong()),
+                            colorArgb = entry.pkg.colorArgb, caption = "عملية",
+                            onClick = { packageId = entry.pkg.id }
+                        )
                     }
                 }
             } else {
