@@ -87,9 +87,9 @@ class BackupFeedbackInteractionTest {
         val auth = DriveAuthorization(ApplicationProvider.getApplicationContext<Context>())
         val first = auth.request("first@example.invalid")
         val second = auth.request("second@example.invalid")
-        assertEquals("first@example.invalid", first.account.name)
-        assertEquals("second@example.invalid", second.account.name)
-        assertEquals("com.google", second.account.type)
+        assertEquals("first@example.invalid", first.account?.name)
+        assertEquals("second@example.invalid", second.account?.name)
+        assertEquals("com.google", second.account?.type)
         assertEquals(listOf(DriveAuthorization.APPDATA_SCOPE), second.requestedScopes.map { it.scopeUri })
     }
 
