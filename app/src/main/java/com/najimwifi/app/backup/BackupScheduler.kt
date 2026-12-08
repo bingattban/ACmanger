@@ -27,6 +27,8 @@ class BackupScheduler(context: Context) {
         prefs.getBoolean("enabled", false) && prefs.getBoolean("portable_v1", false),
         if (prefs.getBoolean("enabled", false) && !prefs.getBoolean("portable_v1", false))
             "الجدولة القديمة متوقفة؛ أعد تفعيلها للموافقة على صيغة النسخ الجديدة"
+        else if (prefs.getBoolean("enabled", false) && scheduledAccount() == null)
+            "الجدولة السابقة بلا حساب محدد؛ أوقفها وأعد تفعيلها بعد ربط الحساب"
         else prefs.getString("result", "لم تُنفذ نسخة مجدولة بعد").orEmpty(),
         prefs.getLong("at", 0L),
         prefs.getBoolean("weekly", false),
@@ -60,14 +62,15 @@ class BackupScheduler(context: Context) {
                 .setConstraints(constraints)
                 .setInputData(workDataOf(ACCOUNT_KEY to accountName))
                 .build()
-            WorkManager.getInstance(app).enqueueUniquePeriodicWork(
-                WORK, ExistingPeriodicWorkPolicy.UPDATE, work
-            )
-            prefs.edit().putBoolean("enabled", true)
+            // Persist the binding before enqueuing: a worker can start immediately.
+            check(prefs.edit().putBoolean("enabled", true)
                 .putBoolean("portable_v1", true)
                 .putBoolean("weekly", weekly)
                 .putBoolean("cleanup_approved", allowCleanup)
-                .putString(ACCOUNT_KEY, accountName).apply()
+                .putString(ACCOUNT_KEY, accountName).commit()) { "تعذر حفظ حساب الجدولة" }
+            WorkManager.getInstance(app).enqueueUniquePeriodicWork(
+                WORK, ExistingPeriodicWorkPolicy.UPDATE, work
+            )
             recordStatus(
                 "النسخ ${if (weekly) "الأسبوعي" else "اليومي"} مفعّل؛ " +
                     if (allowCleanup) "الاحتفاظ بآخر $keep نسخ جديدة؛ النسخ السابقة محمية" 
@@ -87,9 +90,12 @@ class BackupScheduler(context: Context) {
     }
 
     fun disable() {
+        // Revoke the local binding first; even a worker awaiting cancellation must fail closed.
+        check(prefs.edit().putBoolean("enabled", false)
+            .putBoolean("cleanup_approved", false).remove(ACCOUNT_KEY).commit()) {
+            "تعذر إيقاف الجدولة"
+        }
         WorkManager.getInstance(app).cancelUniqueWork(WORK)
-        prefs.edit().putBoolean("enabled", false)
-            .putBoolean("cleanup_approved", false).remove(ACCOUNT_KEY).apply()
         recordStatus("النسخ المجدول متوقف؛ النسخ السابقة في Drive لم تُحذف")
     }
 
