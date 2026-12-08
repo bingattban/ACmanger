@@ -2,6 +2,7 @@ package com.najimwifi.app.ui.settings
 
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,6 +55,7 @@ import com.najimwifi.app.data.settings.SettingsStore
 import com.najimwifi.app.ui.security.LoginScreen
 import com.najimwifi.app.ui.security.SecurityViewModel
 import com.najimwifi.app.ui.theme.StitchPanel
+import com.najimwifi.app.ui.theme.najimCardBorder
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -120,9 +122,9 @@ fun SettingsScreen(
     // Lazy composition keeps the expensive backup/settings sections off the
     // first navigation frame; the screens and state behavior are unchanged.
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "settings_header") {
             // Center the title across the entire screen width, independently of
@@ -206,6 +208,7 @@ fun SettingsScreen(
                     )
                 }
                 if (securityExpanded) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     LoginScreen(viewModel = securityViewModel, embedded = true)
                 }
             }
@@ -229,6 +232,7 @@ fun SettingsScreen(
                     )
                 }
                 if (backupExpanded) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     BackupSettingsSection(container = container, showTitle = false)
                 }
             }
@@ -247,7 +251,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedButton(onClick = { showDiagnostics = true }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { showDiagnostics = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = najimCardBorder()) {
                     Text("عرض سجل التطبيق ونسخه أو مشاركته")
                 }
             }
@@ -268,7 +272,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                 modifier = Modifier.padding(vertical = 4.dp)
             )
-            RowInfo("إصدار التطبيق", versionName)
+            RowInfo("إصدار التطبيق", versionName, highlightValue = true)
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                 modifier = Modifier.padding(vertical = 4.dp)
@@ -299,7 +303,7 @@ fun SettingsScreen(
 
 /** Read-only about rows avoid accidental edits to the APK identity. */
 @Composable
-private fun RowInfo(label: String, value: String) {
+private fun RowInfo(label: String, value: String, highlightValue: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -314,7 +318,7 @@ private fun RowInfo(label: String, value: String) {
             value,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = if (highlightValue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
         )
     }
 }
