@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
 
 import android.app.Activity
+import android.accounts.AccountManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -55,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -92,6 +94,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     val authorization = remember(context) { DriveAuthorization(context) }
     val scope = rememberCoroutineScope()
 
+    var selectedAccount by rememberSaveable { mutableStateOf(authorization.selectedAccount()) }
     var token by remember { mutableStateOf<String?>(null) }
     var authIssue by remember { mutableStateOf<String?>(null) }
     var authorizing by remember { mutableStateOf(false) }
@@ -166,7 +169,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
         try {
             require(token != null) { "اتصل بحساب Google Drive قبل تفعيل الجدولة" }
-            scheduler.enable(weekly, retention, allowCleanup)
+            scheduler.enable(weekly, retention, allowCleanup, requireNotNull(selectedAccount))
             currentStatus = scheduler.status()
             scheduleExpanded = true
             issue = null
@@ -178,7 +181,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         token = null
         authIssue = null
         versions = emptyList()
-        if (busy) {
+        if (busy || selectedAccount.isNullOrBlank()) {
             authorizing = false
             authIssue = "لم يُتحقق من اتصال Drive بسبب عملية أخرى. أعد الربط بعد انتهائها."
             return
@@ -270,6 +273,76 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
     }
 
+    fun beginAuthorization(accountName: String) {
+        if (busy) return
+        authIssue = null
+        issue = null
+        notice = null
+        token = null
+        versions = emptyList()
+        authorizing = true
+        NajimDiagnostics.driveAuthorization("requested")
+        authorization.authorize(
+            accountName = accountName,
+            resolve = { request ->
+                NajimDiagnostics.driveAuthorization("consent_opened")
+                runCatching { authorizeLauncher.launch(request) }
+                    .onFailure { error ->
+                        authorizing = false
+                        token = null
+                        authIssue = authorization.describeError(error)
+                        issue = authIssue
+                        NajimDiagnostics.driveAuthorization("failed", googleCode = authorization.statusCode(error))
+                    }
+            },
+            success = {
+                authorizing = false
+                NajimDiagnostics.driveAuthorization("authorized")
+                verifyConnection(it)
+            },
+            failure = { description, googleCode ->
+                authorizing = false
+                token = null
+                authIssue = description
+                issue = authIssue
+                NajimDiagnostics.driveAuthorization("failed", googleCode = googleCode)
+            }
+        )
+    }
+
+    val chooseAccountLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { outcome ->
+        authorizing = false
+        if (outcome.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val accountName = outcome.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        val accountType = outcome.data?.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE)
+        if (accountName.isNullOrBlank() || accountType != "com.google") {
+            issue = "تعذر تحديد حساب Google صالح؛ أعد المحاولة."
+            return@rememberLauncherForActivityResult
+        }
+        // Never silently redirect a scheduled backup to a different account.
+        if (scheduler.status().enabled && scheduler.scheduledAccount() != accountName) {
+            issue = "أوقف النسخ المجدول الحالي أولًا، ثم اختر الحساب الجديد وأعد تفعيله بعد التحقق."
+            return@rememberLauncherForActivityResult
+        }
+        try {
+            authorization.rememberSelectedAccount(accountName)
+            selectedAccount = accountName
+            beginAuthorization(accountName)
+        } catch (_: Exception) {
+            issue = "تعذر حفظ الحساب المختار؛ أعد المحاولة."
+        }
+    }
+
+    fun chooseAccount() {
+        if (busy || authorizing) return
+        authorizing = true
+        runCatching { chooseAccountLauncher.launch(authorization.accountPickerIntent()) }
+            .onFailure {
+                authorizing = false
+                issue = "تعذر فتح نافذة اختيار حساب Google. تحقق من خدمات Google Play."
+            }
+    }
+
     val createLocal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) task("التصدير المحلي", "تم تصدير النسخة الاحتياطية وحفظها على الهاتف بنجاح") {
             local.createBackup(uri)
@@ -318,42 +391,23 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             hasFailure = authIssue != null,
             versionCount = versions.size
         )
+        selectedAccount?.let {
+            Text("الحساب المختار: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(
+            enabled = !busy && !authorizing,
+            onClick = ::chooseAccount,
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+        ) { Text("تغيير حساب Google", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
+        if (currentStatus.enabled) {
+            Text("لتغيير حساب النسخ المجدول، أوقف الجدولة أولًا ثم اربط الحساب الجديد. لن تُحذف النسخ السابقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         
         FilledTonalButton(
             enabled = !busy && !authorizing,
             onClick = {
-                authIssue = null
-                issue = null
-                notice = null
-                token = null
-                versions = emptyList()
-                authorizing = true
-                NajimDiagnostics.driveAuthorization("requested")
-                authorization.authorize(
-                    resolve = { request ->
-                        NajimDiagnostics.driveAuthorization("consent_opened")
-                        runCatching { authorizeLauncher.launch(request) }
-                            .onFailure { error ->
-                                authorizing = false
-                                token = null
-                                authIssue = authorization.describeError(error)
-                                issue = authIssue
-                                NajimDiagnostics.driveAuthorization("failed", googleCode = authorization.statusCode(error))
-                            }
-                    },
-                    success = {
-                        authorizing = false
-                        NajimDiagnostics.driveAuthorization("authorized")
-                        verifyConnection(it)
-                    },
-                    failure = { description, googleCode ->
-                        authorizing = false
-                        token = null
-                        authIssue = description
-                        issue = authIssue
-                        NajimDiagnostics.driveAuthorization("failed", googleCode = googleCode)
-                    }
-                )
+                val accountName = selectedAccount
+                if (accountName == null) chooseAccount() else beginAuthorization(accountName)
             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
         ) {
             Icon(Icons.Rounded.Cloud, null)
