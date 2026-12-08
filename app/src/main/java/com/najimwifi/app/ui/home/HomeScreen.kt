@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.ui.theme.CustomerAvatar
@@ -91,11 +89,6 @@ fun HomeScreen(
             row.customer.name.contains(query, ignoreCase = true) ||
                 row.customer.location.contains(query, ignoreCase = true)
         }
-    }
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val columns = if (screenWidthDp < 370) 2 else if (screenWidthDp >= 520) 4 else 3
-    val packageGroups = remember(state.packages, columns) {
-        state.packages.chunked(columns)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -156,23 +149,13 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        packageGroups.forEach { group ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
-                            ) {
-                                group.forEach { item ->
-                                    PackageBalanceCard(
-                                        packageName = item.pkg.name,
-                                        displayValue = formatGroupedNumber(item.quantity.toLong()),
-                                        colorArgb = item.pkg.colorArgb,
-                                        compact = true
-                                    )
-                                }
-                                repeat(columns - group.size) { Spacer(Modifier.width(PACKAGE_CARD_WIDTH)) }
-                            }
-                        }
+                    AdaptivePackageGrid(state.packages) { item ->
+                        PackageBalanceCard(
+                            packageName = item.pkg.name,
+                            displayValue = formatGroupedNumber(item.quantity.toLong()),
+                            colorArgb = item.pkg.colorArgb,
+                            compact = true
+                        )
                     }
                 }
             }
