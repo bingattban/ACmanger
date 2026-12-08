@@ -8,17 +8,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,6 +41,8 @@ import com.najimwifi.app.ui.theme.CustomerAvatar
 import com.najimwifi.app.ui.theme.StitchEmptyState
 import com.najimwifi.app.ui.theme.StitchPageHeader
 import com.najimwifi.app.ui.theme.StitchTag
+import com.najimwifi.app.ui.theme.formatGroupedNumber
+import com.najimwifi.app.ui.theme.najimCardBorder
 import java.util.Locale
 
 @Composable
@@ -59,9 +64,9 @@ fun CustomerListScreen(
         }
     }
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 16.dp, bottom = 16.dp)
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 20.dp)
     ) {
         item("header") { StitchPageHeader("العملاء", onBack = onBack) }
         item("controls") {
@@ -71,7 +76,7 @@ fun CustomerListScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StitchTag(
-                    "${visible.size} عميل",
+                    "${formatGroupedNumber(visible.size.toLong())} عميل",
                     color = MaterialTheme.colorScheme.secondary,
                     containerColor = MaterialTheme.colorScheme.secondaryContainer
                 )
@@ -98,7 +103,12 @@ fun CustomerListScreen(
                 placeholder = { Text("ابحث بالاسم أو الموقع") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.padding(end = 8.dp)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = {
+                    if (search.isNotEmpty()) IconButton(onClick = { search = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "مسح البحث")
+                    }
+                },
                 shape = RoundedCornerShape(12.dp),
                 colors = softOutlinedTextFieldColors()
             )
@@ -115,14 +125,14 @@ fun CustomerListScreen(
             }
         }
         items(visible, key = { it.id }) { customer ->
-            Card(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = najimCardBorder()
             ) {
                 Column(
-                    Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
@@ -131,13 +141,24 @@ fun CustomerListScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CustomerAvatar(customer.name)
-                        Text(
-                            customer.name,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                customer.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Place, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp))
+                                Text(customer.location, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         if (!customer.isActive) {
                             StitchTag(
                                 "موقوف",
@@ -146,11 +167,7 @@ fun CustomerListScreen(
                             )
                         }
                     }
-                    Text(
-                        "الموقع: ${customer.location}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
