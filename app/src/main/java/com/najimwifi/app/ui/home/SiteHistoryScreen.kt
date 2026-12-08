@@ -1,7 +1,10 @@
 package com.najimwifi.app.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +30,10 @@ import java.time.LocalDate
 import com.najimwifi.app.domain.model.SiteHistoryRemoval
 import com.najimwifi.app.domain.model.historyKey
 import com.najimwifi.app.domain.model.siteDay
+import com.najimwifi.app.ui.theme.najimCardBorder
+import com.najimwifi.app.ui.theme.formatGroupedNumber
+import com.najimwifi.app.ui.theme.tabularNumbers
+import com.najimwifi.app.ui.theme.westernDigits
 
 private val historyDate = DateTimeFormatter.ofPattern("EEEE yyyy/MM/dd HH:mm", Locale.forLanguageTag("ar"))
     .withZone(ZoneId.of("Asia/Aden"))
@@ -62,7 +69,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
             title = { Text(if (request.packageId == null) "تصفية السجل" else "حذف الأيام المحددة") },
             text = { Text("سيتم حذف ${request.expectedKeys.size} عملية من سجل العرض وإعادة حساب العدادات. لن تتغير الأرصدة الحالية أو القيود المالية الأصلية.") },
             confirmButton = {
-                TextButton(enabled = !busy, onClick = {
+                Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError), shape = RoundedCornerShape(10.dp), onClick = {
                     if (!busy) {
                         busy = true
                         scope.launch {
@@ -82,7 +89,9 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                     }
                 }) { Text(if (busy) "جارٍ الحفظ" else "تأكيد") }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null }) { Text("إلغاء") } }
+            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null }) { Text("إلغاء") } },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface
         )
     }
     LazyColumn(
@@ -97,13 +106,20 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                TextButton(enabled = !busy, onClick = { if (packageId != null) packageId = null else onBack() }) { Text("رجوع") }
+                OutlinedButton(enabled = !busy, shape = RoundedCornerShape(10.dp), border = najimCardBorder(), onClick = { if (packageId != null) packageId = null else onBack() }) { Text("رجوع") }
             }
         }
         if (failure != null || details.error != null || totals == null) {
-            item { Text(failure ?: details.error ?: "تعذر حساب الإجماليات ضمن النطاق المسموح", color = MaterialTheme.colorScheme.error) }
+            item {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f))) {
+                    Text(failure ?: details.error ?: "تعذر حساب الإجماليات ضمن النطاق المسموح",
+                        modifier = Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
         } else if (details.loading || rows == null) {
-            item { CircularProgressIndicator() }
+            item { Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() } }
         } else if (details.customer == null) {
             item { Text("الموقع غير موجود") }
         } else {
@@ -120,14 +136,14 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                 item {
                     OutlinedButton(enabled = visible.isNotEmpty() && !busy, onClick = {
                         pending = SiteHistoryRemoval(null, emptySet(), visible.map { it.historyKey() }.toSet())
-                    }, modifier = Modifier.fillMaxWidth()) { Text("تصفية السجل", color = MaterialTheme.colorScheme.error) }
+                    }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, if (visible.isNotEmpty() && !busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("تصفية السجل") }
                 }
                 items(details.packages.chunked(3)) { group ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                         group.forEach { entry ->
                             val count = visible.count { it.packageId == entry.pkg.id }
                             PackageBalanceCard(
-                                packageName = entry.pkg.name, displayValue = count.toString(),
+                                packageName = entry.pkg.name, displayValue = formatGroupedNumber(count.toLong()),
                                 colorArgb = entry.pkg.colorArgb, caption = "عملية",
                                 onClick = { packageId = entry.pkg.id }
                             )
@@ -135,7 +151,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                     }
                 }
             } else {
-                if (visible.isEmpty()) item { Text("لا توجد عمليات لهذه الباقة") }
+                if (visible.isEmpty()) item { Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = najimCardBorder()) { Text("لا توجد عمليات لهذه الباقة", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 else {
                     item {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -147,14 +163,14 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                         }
                     }
                     item {
-                        Row(Modifier.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
-                            Text("تحديد اليوم", Modifier.width(80.dp).padding(8.dp))
+                        Row(Modifier.horizontalScroll(scroll).background(MaterialTheme.colorScheme.surfaceContainerLow), verticalAlignment = Alignment.CenterVertically) {
+                            Text("تحديد اليوم", Modifier.width(80.dp).padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             listOf("اليوم والتاريخ", "نوع العملية", "عدد الكروت", "الكروت المتبقية", "المبلغ المستحق")
                                 .forEachIndexed { i, title -> HistoryCell(title, i, true) }
                         }
                     }
                     items(visible, key = { it.operation + ":" + it.rowId }) { row ->
-                        Row(Modifier.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.horizontalScroll(scroll).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
                             val day = row.siteDay()
                             Box(Modifier.width(80.dp), contentAlignment = Alignment.Center) {
                                 Checkbox(
@@ -168,7 +184,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                             HistoryCell(row.remaining?.toString() ?: "—", 3)
                             HistoryCell(row.amountDueMinor?.toString() ?: "—", 4)
                         }
-                        HorizontalDivider()
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 }
             }
@@ -183,11 +199,16 @@ private fun HistoryCounters(totals: SiteHistoryTotals) {
             "مجموع الكروت المعطاة" to totals.delivered,
             "عدد الكروت المباعة" to totals.sold,
             "المبلغ المكتسب" to totals.earnedMinor
-        ).forEach { (label, value) ->
-            Card(Modifier.weight(1f)) {
-                Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(label, style = MaterialTheme.typography.labelMedium)
-                    Text(value.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        ).forEachIndexed { index, (label, value) ->
+            val highlighted = index == 2
+            Surface(Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                border = najimCardBorder()) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val foreground = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = foreground)
+                    Text(formatGroupedNumber(value), style = MaterialTheme.typography.titleMedium.tabularNumbers(), fontWeight = FontWeight.Bold, color = foreground)
                 }
             }
         }
@@ -196,7 +217,8 @@ private fun HistoryCounters(totals: SiteHistoryTotals) {
 
 @Composable
 private fun HistoryCell(text: String, index: Int, header: Boolean = false) {
-    Text(text, modifier = Modifier.width(if (index == 0) 180.dp else 115.dp).padding(8.dp),
-        style = MaterialTheme.typography.bodyMedium,
+    Text(westernDigits(text), modifier = Modifier.width(if (index == 0) 180.dp else 115.dp).padding(8.dp),
+        style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+        color = if (header) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         fontWeight = if (header) FontWeight.Bold else FontWeight.Normal)
 }
