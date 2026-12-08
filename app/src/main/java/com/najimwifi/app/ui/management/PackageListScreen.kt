@@ -10,12 +10,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -35,6 +37,8 @@ import com.najimwifi.app.ui.home.PackageBalanceCard
 import com.najimwifi.app.ui.theme.StitchEmptyState
 import com.najimwifi.app.ui.theme.StitchPageHeader
 import com.najimwifi.app.ui.theme.StitchTag
+import com.najimwifi.app.ui.theme.formatGroupedNumber
+import com.najimwifi.app.ui.theme.najimCardBorder
 import com.najimwifi.app.ui.theme.softOutlinedTextFieldColors
 import java.util.Locale
 
@@ -57,9 +61,9 @@ fun PackageListScreen(
         }
     }
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 16.dp, bottom = 16.dp)
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 20.dp)
     ) {
         item("header") { StitchPageHeader("الباقات", onBack = onBack) }
         item("controls") {
@@ -69,7 +73,7 @@ fun PackageListScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StitchTag(
-                    "${visible.size} باقة",
+                    "${formatGroupedNumber(visible.size.toLong())} باقة",
                     color = MaterialTheme.colorScheme.secondary,
                     containerColor = MaterialTheme.colorScheme.secondaryContainer
                 )
@@ -96,7 +100,12 @@ fun PackageListScreen(
                 placeholder = { Text("ابحث باسم الفئة أو قيمتها") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                leadingIcon = { Icon(Icons.Rounded.Search, null, modifier = Modifier.padding(end = 8.dp)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = {
+                    if (search.isNotEmpty()) IconButton(onClick = { search = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "مسح البحث")
+                    }
+                },
                 shape = RoundedCornerShape(12.dp),
                 colors = softOutlinedTextFieldColors()
             )
@@ -113,14 +122,14 @@ fun PackageListScreen(
             }
         }
         items(visible, key = { it.id }) { pkg ->
-            Card(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = najimCardBorder()
             ) {
                 Column(
-                    Modifier.padding(16.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -130,18 +139,25 @@ fun PackageListScreen(
                     ) {
                         PackageBalanceCard(
                             pkg.name,
-                            pkg.nominalValueMinor.toString(),
+                            formatGroupedNumber(pkg.nominalValueMinor),
                             pkg.colorArgb,
                             caption = "قيمة الباقة"
                         )
                         if (!pkg.isActive) {
                             StitchTag(
                                 "موقوف",
-                                color = MaterialTheme.colorScheme.error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 containerColor = MaterialTheme.colorScheme.errorContainer
+                            )
+                        } else {
+                            StitchTag(
+                                "نشط",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
                             )
                         }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)

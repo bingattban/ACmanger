@@ -1,6 +1,8 @@
 package com.najimwifi.app.ui.home
 
 import com.najimwifi.app.ui.theme.softOutlinedTextFieldColors
+import com.najimwifi.app.ui.theme.najimCardBorder
+import androidx.compose.foundation.BorderStroke
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -117,8 +119,8 @@ fun DeliveryDialog(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow, border = najimCardBorder()
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -128,12 +130,12 @@ fun DeliveryDialog(
                             "العميل: $customerName",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             "الموقع: $customerLocation",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -141,7 +143,7 @@ fun DeliveryDialog(
                 if (selected == null) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer
+                        color = MaterialTheme.colorScheme.errorContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
                     ) {
                         Text(
                             "لا توجد باقة نشطة متاحة للتسليم",
@@ -204,7 +206,7 @@ fun DeliveryDialog(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
+                            color = MaterialTheme.colorScheme.secondaryContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -226,7 +228,7 @@ fun DeliveryDialog(
                 error?.let {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer
+                        color = MaterialTheme.colorScheme.errorContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
                     ) {
                         Text(
                             it,
@@ -276,6 +278,7 @@ fun DeliveryDialog(
                 )
             }
         },
-        shape = RoundedCornerShape(24.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }

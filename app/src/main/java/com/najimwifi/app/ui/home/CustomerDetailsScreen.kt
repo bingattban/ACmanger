@@ -1,13 +1,13 @@
 package com.najimwifi.app.ui.home
 
 import com.najimwifi.app.ui.common.TRANSIENT_FEEDBACK_MILLIS
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +38,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.ui.theme.StitchPageHeader
 import com.najimwifi.app.ui.theme.StitchTag
+import com.najimwifi.app.ui.theme.formatGroupedNumber
+import com.najimwifi.app.ui.theme.najimCardBorder
+import com.najimwifi.app.ui.theme.tabularNumbers
 
 import kotlinx.coroutines.delay
 
@@ -67,12 +70,14 @@ fun CustomerDetailsScreen(
     Column(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             StitchPageHeader(customer?.name ?: "العميل", onBack = onBack, actions = {
-                IconButton(onClick = onOpenHistory, enabled = customer != null) {
-                    Icon(Icons.Rounded.History, contentDescription = "سجل عمليات الموقع")
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = najimCardBorder()) {
+                    IconButton(onClick = onOpenHistory, enabled = customer != null) {
+                        Icon(Icons.Rounded.History, contentDescription = "سجل عمليات الموقع")
+                    }
                 }
             })
             if (state.loading) {
@@ -86,7 +91,8 @@ fun CustomerDetailsScreen(
             state.error?.let {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
                 ) {
                     Text(
                         it,
@@ -100,7 +106,8 @@ fun CustomerDetailsScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StitchTag(
                         "الموقع: ${customer.location}",
-                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.weight(1f, fill = false),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer
                     )
                     if (!customer.isActive) {
@@ -111,7 +118,37 @@ fun CustomerDetailsScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = najimCardBorder()
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("إجمالي الكروت", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(remember(state.packages) {
+                                runCatching {
+                                    formatGroupedNumber(state.packages.fold(0L) { total, row -> Math.addExact(total, row.quantity) })
+                                }.getOrDefault("يتجاوز نطاق العرض")
+                            },
+                                style = MaterialTheme.typography.headlineSmall.tabularNumbers(),
+                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("الفئات ذات الرصيد", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${formatGroupedNumber(state.packages.count { it.quantity > 0L }.toLong())} / ${formatGroupedNumber(state.packages.size.toLong())}",
+                                style = MaterialTheme.typography.titleLarge.tabularNumbers(),
+                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -124,7 +161,7 @@ fun CustomerDetailsScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     StitchTag(
-                        "${state.packages.size} فئات",
+                        "${formatGroupedNumber(state.packages.size.toLong())} فئات",
                         color = MaterialTheme.colorScheme.secondary,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer
                     )
@@ -145,7 +182,7 @@ fun CustomerDetailsScreen(
                                 group.forEach { row ->
                                     PackageBalanceCard(
                                         packageName = row.pkg.name,
-                                        displayValue = row.quantity.toString(),
+                                        displayValue = formatGroupedNumber(row.quantity),
                                         colorArgb = row.pkg.colorArgb,
                                         onClick = {
                                             if (!posting.busy && !state.loading && state.error == null) {
@@ -202,7 +239,8 @@ fun CustomerDetailsScreen(
                     )
                 }
             },
-            shape = RoundedCornerShape(24.dp)
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface
         )
     }
     if (customer != null && chosen != null) {
@@ -212,6 +250,9 @@ fun CustomerDetailsScreen(
                 title = { Text(chosen.pkg.name, fontWeight = FontWeight.Bold) },
                 text = {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("الرصيد الحالي: ${formatGroupedNumber(chosen.quantity)} كرت",
+                            style = MaterialTheme.typography.bodyMedium.tabularNumbers(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(modifier = Modifier.fillMaxWidth(), enabled = customer.isActive && chosen.pkg.isActive,
                             onClick = { action.value = SimpleAction.ADD }) { Text("الإضافة") }
                         FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = chosen.quantity > 0L,
@@ -220,7 +261,9 @@ fun CustomerDetailsScreen(
                             onClick = { action.value = SimpleAction.EDIT }) { Text("تعديل") }
                     }
                 },
-                confirmButton = { TextButton(onClick = { action.value = null }) { Text("إلغاء") } }
+                confirmButton = { TextButton(onClick = { action.value = null }) { Text("إلغاء") } },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = MaterialTheme.colorScheme.surface
             )
         }
         if (action.value == SimpleAction.EDIT) {
