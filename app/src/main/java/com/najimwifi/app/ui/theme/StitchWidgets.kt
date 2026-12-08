@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
@@ -75,6 +76,15 @@ fun StitchPageHeader(
     }
 }
 
+// Use paired Material colors for standard containers in both appearance modes.
+internal fun tagForeground(scheme: ColorScheme, accent: Color, container: Color?): Color = when (container) {
+    scheme.primaryContainer -> if (accent == scheme.primary) scheme.onPrimaryContainer else accent
+    scheme.secondaryContainer -> if (accent == scheme.secondary) scheme.onSecondaryContainer else accent
+    scheme.tertiaryContainer -> if (accent == scheme.tertiary) scheme.onTertiaryContainer else accent
+    scheme.errorContainer -> if (accent == scheme.error) scheme.onErrorContainer else accent
+    else -> accent
+}
+
 // ===== Tag / Chip =====
 @Composable
 fun StitchTag(
@@ -84,6 +94,7 @@ fun StitchTag(
     containerColor: Color? = null
 ) {
     val bgColor = containerColor ?: color.copy(alpha = 0.10f)
+    val foreground = tagForeground(MaterialTheme.colorScheme, color, containerColor)
     Surface(
         modifier = modifier,
         color = bgColor,
@@ -94,7 +105,7 @@ fun StitchTag(
             westernDigits(text),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-            color = color,
+            color = foreground,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
