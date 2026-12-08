@@ -15,22 +15,27 @@ n=0
 n=$((n+1))
 echo "$n" > calls
 case "$MODE" in
-    recover) if (( n > 1 )); then exit 0; fi ;;
-    always) ;;
+    recover|direct_recover) if (( n > 1 )); then exit 0; fi ;;
+    always|direct_always) ;;
     lint) echo '> Task :app:lintDebug FAILED'; exit 7 ;;
     tests) echo 'There were failing tests'; exit 8 ;;
-    after_task) echo '> Task :app:compileDebugKotlin' ;;
+    after_task|direct_after_task) echo '> Task :app:compileDebugKotlin' ;;
     other) echo 'Plugin other was not found'; exit 9 ;;
     success) exit 0 ;;
 esac
 echo "Plugin [id: 'org.jetbrains.kotlin.plugin.compose', version: '2.4.20', apply: false] was not found in any of the following sources:"
-echo "could not resolve plugin artifact 'org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.4.20'"
+if [[ "$MODE" == direct_* ]]; then
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.4.20'"
+else
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.4.20'"
+fi
 exit 42
 """
 for mode, expected_rc, expected_calls in [
     ("recover", 0, 2), ("always", 42, 3), ("lint", 7, 1),
     ("tests", 8, 1), ("after_task", 42, 1), ("other", 9, 1),
-    ("success", 0, 1),
+    ("success", 0, 1), ("direct_recover", 0, 2),
+    ("direct_always", 42, 3), ("direct_after_task", 42, 1),
 ]:
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -47,4 +52,4 @@ for mode, expected_rc, expected_calls in [
         )
         assert result.returncode == expected_rc, (mode, result.stdout)
         assert int((folder / "calls").read_text()) == expected_calls, (mode, result.stdout)
-print("PASS: 7 CI retry scenarios; real task failures never retried or suppressed")
+print("PASS: 10 CI retry scenarios; real task failures never retried or suppressed")
