@@ -39,7 +39,7 @@ jobs:
       - name: Prepare and validate hosted Android SDK
         run: bash ci/prepare-android-sdk.sh
       - name: Lint and unit test tasks
-        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+        run: bash ci/gradle-verification.sh :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
       - name: Enable hardware acceleration for Android emulator
         run: |
           test -e /dev/kvm
@@ -107,7 +107,7 @@ jobs:
       - name: Prepare and validate hosted Android SDK
         run: bash ci/prepare-android-sdk.sh
       - name: Tests before APK packaging
-        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest
+        run: bash ci/gradle-verification.sh :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest
       - name: Show complete lint diagnostics on failure
         if: failure()
         run: |
