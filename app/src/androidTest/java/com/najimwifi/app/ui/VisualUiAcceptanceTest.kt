@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -19,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.najimwifi.app.AppSafeContent
 import com.najimwifi.app.data.settings.AppearanceMode
 import com.najimwifi.app.ui.home.PackageBalanceCard
+import com.najimwifi.app.ui.home.AdaptivePackageGrid
 import com.najimwifi.app.ui.theme.NajimWifiTheme
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
@@ -123,6 +125,53 @@ class VisualUiAcceptanceTest {
             bottom.value = 0.dp
         }
         verify(0, 0)
+    }
+
+
+    @Test fun packageGridReflowsAndCentersPartialRowsWithoutChangingTileSize() {
+        val width = mutableStateOf(210.dp)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                NajimWifiTheme(AppearanceMode.LIGHT) {
+                    AdaptivePackageGrid(
+                        packages = listOf(1, 2, 3),
+                        modifier = Modifier.width(width.value).testTag("adaptive-grid")
+                    ) { index ->
+                        PackageBalanceCard(
+                            packageName = "فئة $index",
+                            displayValue = "10",
+                            colorArgb = 0xFF29B6F6.toInt(),
+                            modifier = Modifier.testTag("adaptive-tile-$index")
+                        )
+                    }
+                }
+            }
+        }
+        fun bounds(index: Int) = compose.onNodeWithTag("adaptive-tile-$index")
+            .assertIsDisplayed().assertWidthIsEqualTo(90.dp).assertHeightIsEqualTo(115.dp)
+            .fetchSemanticsNode().boundsInRoot
+
+        val first = bounds(1)
+        val second = bounds(2)
+        val third = bounds(3)
+        val grid = compose.onNodeWithTag("adaptive-grid").fetchSemanticsNode().boundsInRoot
+        assertEquals(first.top, second.top, 1f)
+        assertTrue(first.left > second.left)
+        assertTrue(third.top >= first.bottom)
+        assertEquals((grid.left + grid.right) / 2f, (third.left + third.right) / 2f, 1f)
+        assertTrue(second.left >= grid.left - 1f)
+        assertTrue(first.right <= grid.right + 1f)
+
+        compose.runOnIdle { width.value = 310.dp }
+        val wideFirst = bounds(1)
+        val wideSecond = bounds(2)
+        val wideThird = bounds(3)
+        val wideGrid = compose.onNodeWithTag("adaptive-grid").fetchSemanticsNode().boundsInRoot
+        assertEquals(wideFirst.top, wideSecond.top, 1f)
+        assertEquals(wideFirst.top, wideThird.top, 1f)
+        assertTrue(wideFirst.left > wideSecond.left && wideSecond.left > wideThird.left)
+        assertTrue(wideThird.left >= wideGrid.left - 1f)
+        assertTrue(wideFirst.right <= wideGrid.right + 1f)
     }
 
 }
