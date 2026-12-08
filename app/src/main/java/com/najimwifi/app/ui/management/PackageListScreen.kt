@@ -143,16 +143,18 @@ fun PackageListScreen(
                             pkg.colorArgb,
                             caption = "قيمة الباقة"
                         )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(pkg.name, style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         if (!pkg.isActive) {
                             StitchTag(
                                 "موقوف",
-                                color = MaterialTheme.colorScheme.error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 containerColor = MaterialTheme.colorScheme.errorContainer
                             )
-                        }
+                        } else {
+                            StitchTag(
+                                "نشط",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            )
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
