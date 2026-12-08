@@ -20,6 +20,9 @@ required_ui_methods = {
     "deliverySingleAndAllSettlementThroughRealCompose",
 }
 required_visual_methods = {
+    "com.najimwifi.app.ui.BackupFeedbackInteractionTest": {
+        "driveStatusDistinguishesConsentFromVerifiedAccess",
+    },
     "com.najimwifi.app.ui.RtlNavigationTest": {
         "onlyHomeAndSettingsRemainAccessibleAsRootRoutes",
         "packageCardsFollowApprovedDimensions",
