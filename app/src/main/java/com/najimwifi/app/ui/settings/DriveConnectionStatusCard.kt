@@ -1,0 +1,80 @@
+package com.najimwifi.app.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.najimwifi.app.backup.DriveHttpException
+import com.najimwifi.app.ui.theme.najimCardBorder
+import com.najimwifi.app.ui.theme.formatGroupedNumber
+import java.io.IOException
+
+internal fun driveVerificationFailure(failure: Exception): String = when (failure) {
+    is DriveHttpException -> when (failure.status) {
+        401 -> "انتهت صلاحية الاتصال بـ Google Drive؛ أعد الربط."
+        403 -> "تم التفويض، لكن تعذر الوصول إلى مجلد النسخ في Google Drive. تحقق من صلاحية الخدمة والحساب."
+        429 -> "تجاوزت الطلبات الحد المسموح مؤقتًا. أعد المحاولة لاحقًا."
+        in 500..599 -> "خدمة Google Drive غير متاحة مؤقتًا. أعد المحاولة."
+        else -> "تعذر التحقق من مجلد النسخ في Google Drive. أعد المحاولة."
+    }
+    is IOException -> "تعذر التحقق من الاتصال بـ Google Drive. تحقق من الإنترنت وأعد المحاولة."
+    else -> "تعذر التحقق من مجلد النسخ في Google Drive. أعد المحاولة."
+}
+
+@Composable
+internal fun DriveConnectionStatusCard(
+    authorizing: Boolean,
+    verifying: Boolean,
+    verified: Boolean,
+    hasFailure: Boolean,
+    versionCount: Int
+) {
+    val status = when {
+        verifying -> "جارٍ التحقق من الوصول إلى مجلد النسخ"
+        authorizing -> "بانتظار اكتمال تفويض Google"
+        hasFailure -> "لم يتم تأكيد الاتصال"
+        verified -> "تم التحقق من الاتصال بـ Google Drive"
+        else -> "لم يُتحقق من الاتصال في هذه الجلسة"
+    }
+    val successful = verified && !authorizing && !verifying && !hasFailure
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = if (successful) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = najimCardBorder()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                status,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = when {
+                    successful -> MaterialTheme.colorScheme.onPrimaryContainer
+                    hasFailure -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+            )
+            if (successful) {
+                Text(
+                    "عدد النسخ المتاحة: ${formatGroupedNumber(versionCount.toLong())}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            } else if (!authorizing && !verifying && !hasFailure) {
+                Text(
+                    "اضغط زر الاتصال للتحقق من صلاحية الوصول، حتى لو سبق ربط الحساب.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
