@@ -10,6 +10,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.najimwifi.app.ui.settings.BackupFeedbackDialog
 import com.najimwifi.app.ui.settings.DriveConnectionStatusCard
 import com.najimwifi.app.ui.theme.NajimWifiTheme
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.najimwifi.app.backup.DriveAuthorization
+import com.najimwifi.app.backup.DriveFailureReason
+import com.najimwifi.app.backup.parseDriveFailureReason
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,6 +80,30 @@ class BackupFeedbackInteractionTest {
         compose.runOnIdle { stage.value = 3 }
         compose.onNodeWithText("تم التحقق من الاتصال بـ Google Drive").assertIsDisplayed()
         compose.onNodeWithText("عدد النسخ المتاحة: 0").assertIsDisplayed()
+    }
+
+
+    @Test fun driveAuthorizationUsesExplicitAccountAndOriginalScope() {
+        val auth = DriveAuthorization(ApplicationProvider.getApplicationContext<Context>())
+        val first = auth.request("first@example.invalid")
+        val second = auth.request("second@example.invalid")
+        assertEquals("first@example.invalid", first.account.name)
+        assertEquals("second@example.invalid", second.account.name)
+        assertEquals("com.google", second.account.type)
+        assertEquals(listOf(DriveAuthorization.APPDATA_SCOPE), second.requestedScopes.map { it.scopeUri })
+    }
+
+    @Test fun driveErrorPayloadUsesOnlyKnownReasons() {
+        assertEquals(DriveFailureReason.API_DISABLED, parseDriveFailureReason(
+            """{"error":{"errors":[{"reason":"accessNotConfigured"}],"message":"private-project-id"}}"""
+        ))
+        assertEquals(DriveFailureReason.SCOPE_INSUFFICIENT, parseDriveFailureReason(
+            """{"error":{"details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}"""
+        ))
+        assertEquals(DriveFailureReason.UNKNOWN, parseDriveFailureReason(
+            """{"error":{"message":"SERVICE_DISABLED","details":[{"reason":"private-unknown"}]}}"""
+        ))
+        assertEquals(DriveFailureReason.UNKNOWN, parseDriveFailureReason("not-json"))
     }
 
 }
