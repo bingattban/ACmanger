@@ -10,7 +10,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-internal class DriveHttpException(val status: Int) : IOException(when (status) {
+internal class DriveHttpException(val status: Int, val reason: DriveFailureReason = DriveFailureReason.UNKNOWN) : IOException(when (status) {
     401 -> "انتهت صلاحية الاتصال بحساب Google؛ أعد الاتصال."
     403 -> "رفض Google الوصول. تحقق من الصلاحيات أو إعدادات الحساب."
     404 -> "النسخة المطلوبة غير موجودة على السيرفر."
@@ -45,10 +45,29 @@ class DriveBackupClient(private val context: Context) {
             setRequestProperty("Accept", "application/json")
         }
 
+    // Read only a small error payload, retain only allowlisted reason categories.
+    // Do not display/log Google's raw response, project identifiers or account details.
+    private fun httpFailure(conn: HttpURLConnection, code: Int): DriveHttpException {
+        if (code != 403) return DriveHttpException(code)
+        val reason = runCatching {
+            conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                val buffer = CharArray(4096)
+                val text = StringBuilder()
+                while (text.length < 8192) {
+                    val count = reader.read(buffer, 0, minOf(buffer.size, 8192 - text.length))
+                    if (count <= 0) break
+                    text.append(buffer, 0, count)
+                }
+                parseDriveFailureReason(text.toString())
+            }
+        }.getOrNull() ?: DriveFailureReason.UNKNOWN
+        return DriveHttpException(code, reason)
+    }
+
     private fun response(conn: HttpURLConnection, expected: Set<Int>): JSONObject {
         val code = conn.responseCode
         if (code !in expected) {
-            throw DriveHttpException(code)
+            throw httpFailure(conn, code)
         }
         return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
     }
@@ -102,7 +121,7 @@ class DriveBackupClient(private val context: Context) {
                 init.setRequestProperty("X-Upload-Content-Length", archive.length().toString())
                 init.setFixedLengthStreamingMode(metadata.size)
                 init.outputStream.use { it.write(metadata) }
-                if (init.responseCode !in 200..201) throw DriveHttpException(init.responseCode)
+                if (init.responseCode !in 200..201) throw httpFailure(init, init.responseCode)
                 session = requireNotNull(init.getHeaderField("Location")) { "Drive لم يرد بجلسة رفع" }
                 val verified = Uri.parse(session)
                 require(verified.scheme == "https" && verified.host == "www.googleapis.com" &&
@@ -151,7 +170,7 @@ class DriveBackupClient(private val context: Context) {
             val temporary = File.createTempFile("download_", ".njbak", dir)
             val conn = connection("$API/${backup.id}?alt=media", token, "GET")
             try {
-                if (conn.responseCode != 200) throw DriveHttpException(conn.responseCode)
+                if (conn.responseCode != 200) throw httpFailure(conn, conn.responseCode)
                 var copied = 0L
                 conn.inputStream.use { source ->
                     FileOutputStream(temporary).use { out ->

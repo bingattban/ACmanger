@@ -22,6 +22,8 @@ required_ui_methods = {
 required_visual_methods = {
     "com.najimwifi.app.ui.BackupFeedbackInteractionTest": {
         "driveStatusDistinguishesConsentFromVerifiedAccess",
+        "driveAuthorizationUsesExplicitAccountAndOriginalScope",
+        "driveErrorPayloadUsesOnlyKnownReasons",
     },
     "com.najimwifi.app.ui.RtlNavigationTest": {
         "onlyHomeAndSettingsRemainAccessibleAsRootRoutes",

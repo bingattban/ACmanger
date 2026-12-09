@@ -1,6 +1,8 @@
 package com.najimwifi.app.backup
 
+import android.accounts.Account
 import android.content.Context
+import com.google.android.gms.common.AccountPicker
 import com.najimwifi.app.BuildConfig
 import android.content.Intent
 import androidx.activity.result.IntentSenderRequest
@@ -19,17 +21,41 @@ class DriveAuthorization(context: Context) {
         const val APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
     }
 
-    private val client = Identity.getAuthorizationClient(context.applicationContext)
-    private fun request() = AuthorizationRequest.builder()
-        .setRequestedScopes(listOf(Scope(APPDATA_SCOPE)))
-        .build()
+    private val app = context.applicationContext
+    private val client = Identity.getAuthorizationClient(app)
+    private val accountPrefs = app.getSharedPreferences("najim_drive_account", Context.MODE_PRIVATE)
+
+    fun selectedAccount(): String? = accountPrefs.getString("account", null)?.takeIf { it.isNotBlank() }
+
+    fun rememberSelectedAccount(accountName: String) {
+        require(accountName.isNotBlank())
+        check(accountPrefs.edit().putString("account", accountName).commit()) {
+            "تعذر حفظ الحساب المختار"
+        }
+    }
+
+    fun accountPickerIntent(): Intent = AccountPicker.newChooseAccountIntent(
+        AccountPicker.AccountChooserOptions.Builder()
+            .setAllowableAccountsTypes(listOf("com.google"))
+            .setAlwaysShowAccountPicker(true)
+            .build()
+    )
+
+    internal fun request(accountName: String): AuthorizationRequest {
+        require(accountName.isNotBlank()) { "اختر حساب Google أولًا" }
+        return AuthorizationRequest.builder()
+            .setAccount(Account(accountName, "com.google"))
+            .setRequestedScopes(listOf(Scope(APPDATA_SCOPE)))
+            .build()
+    }
 
     fun authorize(
+        accountName: String,
         resolve: (IntentSenderRequest) -> Unit,
         success: (String) -> Unit,
         failure: (String, Int?) -> Unit
     ) {
-        client.authorize(request())
+        client.authorize(request(accountName))
             .addOnSuccessListener { result ->
                 try {
                     if (result.hasResolution()) {
@@ -76,8 +102,8 @@ class DriveAuthorization(context: Context) {
         else "لم تكتمل الموافقة على ربط Google Drive."
 
     /** Background workers may reuse an existing grant but never display consent UI. */
-    suspend fun tokenWithoutUi(): String = suspendCancellableCoroutine { continuation ->
-        client.authorize(request())
+    suspend fun tokenWithoutUi(accountName: String): String = suspendCancellableCoroutine { continuation ->
+        client.authorize(request(accountName))
             .addOnSuccessListener { result ->
                 if (!continuation.isActive) return@addOnSuccessListener
                 try {

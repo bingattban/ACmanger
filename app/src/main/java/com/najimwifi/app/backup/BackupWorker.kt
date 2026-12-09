@@ -19,9 +19,15 @@ class BackupWorker(context: Context, params: WorkerParameters) :
     override suspend fun doWork(): Result {
         val scheduler = BackupScheduler(applicationContext)
         if (!scheduler.status().enabled) return Result.success()
+        val accountName = inputData.getString(BackupScheduler.ACCOUNT_KEY)
+        // Never let a legacy schedule or a switched account fall back to Google's default.
+        if (accountName.isNullOrBlank() || scheduler.scheduledAccount() != accountName) {
+            scheduler.recordStatus("أوقف الجدولة وأعد تفعيلها بعد اختيار حساب Google Drive")
+            return Result.failure()
+        }
         var archive: File? = null
         return try {
-            val token = DriveAuthorization(applicationContext).tokenWithoutUi()
+            val token = DriveAuthorization(applicationContext).tokenWithoutUi(accountName)
             val dir = File(applicationContext.cacheDir, "scheduled_backups")
                 .apply { require(isDirectory || mkdirs()) }
             val buffer = File.createTempFile("pending_", ".njbak", dir)
@@ -32,11 +38,12 @@ class BackupWorker(context: Context, params: WorkerParameters) :
                 .withZone(ZoneOffset.UTC).format(Instant.now())
             val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}_portable.njbak"
             val client = DriveBackupClient(applicationContext)
+            if (!scheduler.status().enabled || scheduler.scheduledAccount() != accountName) return Result.success()
             client.upload(token, buffer, name)
             // Read the latest owner consent *after* upload. Never delete by default.
             val policy = scheduler.status()
             val outcome = if (BackupRetentionPolicy.mayDeleteOldVersions(
-                    policy.enabled, policy.allowCleanup
+                    policy.enabled && scheduler.scheduledAccount() == accountName, policy.allowCleanup
                 )) {
                 runCatching { client.prune(token, policy.keep) }.fold(
                     onSuccess = { "نُظّفت $it نسخة من الصيغة الجديدة فقط؛ النسخ السابقة محفوظة" },

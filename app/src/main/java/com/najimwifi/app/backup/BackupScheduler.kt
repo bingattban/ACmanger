@@ -6,12 +6,14 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
 /** Scheduled portable backups require fresh owner opt-in after format migration. */
 class BackupScheduler(context: Context) {
     companion object {
         private const val WORK = "najim_wifi_encrypted_drive_daily"
+        internal const val ACCOUNT_KEY = "drive_account"
     }
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("najim_backup_job_status_v1", Context.MODE_PRIVATE)
@@ -25,6 +27,8 @@ class BackupScheduler(context: Context) {
         prefs.getBoolean("enabled", false) && prefs.getBoolean("portable_v1", false),
         if (prefs.getBoolean("enabled", false) && !prefs.getBoolean("portable_v1", false))
             "الجدولة القديمة متوقفة؛ أعد تفعيلها للموافقة على صيغة النسخ الجديدة"
+        else if (prefs.getBoolean("enabled", false) && scheduledAccount() == null)
+            "الجدولة السابقة بلا حساب محدد؛ أوقفها وأعد تفعيلها بعد ربط الحساب"
         else prefs.getString("result", "لم تُنفذ نسخة مجدولة بعد").orEmpty(),
         prefs.getLong("at", 0L),
         prefs.getBoolean("weekly", false),
@@ -43,21 +47,30 @@ class BackupScheduler(context: Context) {
         prefs.edit().putInt("keep", keep).apply()
     }
 
-    fun enable(weekly: Boolean, keep: Int, allowCleanup: Boolean = false) {
+    fun scheduledAccount(): String? = prefs.getString(ACCOUNT_KEY, null)?.takeIf { it.isNotBlank() }
+
+    fun enable(weekly: Boolean, keep: Int, allowCleanup: Boolean = false, accountName: String) {
+        require(accountName.isNotBlank()) { "اختر حساب Google Drive أولًا" }
+        require(!status().enabled || scheduledAccount() == accountName) {
+            "أوقف الجدولة السابقة قبل تغيير حسابها"
+        }
         configureHistory(keep)
         try {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED).build()
             val work = PeriodicWorkRequestBuilder<BackupWorker>(if (weekly) 7 else 1, TimeUnit.DAYS)
                 .setConstraints(constraints)
+                .setInputData(workDataOf(ACCOUNT_KEY to accountName))
                 .build()
+            // Persist the binding before enqueuing: a worker can start immediately.
+            check(prefs.edit().putBoolean("enabled", true)
+                .putBoolean("portable_v1", true)
+                .putBoolean("weekly", weekly)
+                .putBoolean("cleanup_approved", allowCleanup)
+                .putString(ACCOUNT_KEY, accountName).commit()) { "تعذر حفظ حساب الجدولة" }
             WorkManager.getInstance(app).enqueueUniquePeriodicWork(
                 WORK, ExistingPeriodicWorkPolicy.UPDATE, work
             )
-            prefs.edit().putBoolean("enabled", true)
-                .putBoolean("portable_v1", true)
-                .putBoolean("weekly", weekly)
-                .putBoolean("cleanup_approved", allowCleanup).apply()
             recordStatus(
                 "النسخ ${if (weekly) "الأسبوعي" else "اليومي"} مفعّل؛ " +
                     if (allowCleanup) "الاحتفاظ بآخر $keep نسخ جديدة؛ النسخ السابقة محمية" 
@@ -77,9 +90,12 @@ class BackupScheduler(context: Context) {
     }
 
     fun disable() {
+        // Revoke the local binding first; even a worker awaiting cancellation must fail closed.
+        check(prefs.edit().putBoolean("enabled", false)
+            .putBoolean("cleanup_approved", false).remove(ACCOUNT_KEY).commit()) {
+            "تعذر إيقاف الجدولة"
+        }
         WorkManager.getInstance(app).cancelUniqueWork(WORK)
-        prefs.edit().putBoolean("enabled", false)
-            .putBoolean("cleanup_approved", false).apply()
         recordStatus("النسخ المجدول متوقف؛ النسخ السابقة في Drive لم تُحذف")
     }
 

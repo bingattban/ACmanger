@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.backup.DriveHttpException
+import com.najimwifi.app.backup.DriveFailureReason
 import com.najimwifi.app.ui.theme.najimCardBorder
 import com.najimwifi.app.ui.theme.formatGroupedNumber
 import java.io.IOException
@@ -20,7 +21,13 @@ import java.io.IOException
 internal fun driveVerificationFailure(failure: Exception): String = when (failure) {
     is DriveHttpException -> when (failure.status) {
         401 -> "انتهت صلاحية الاتصال بـ Google Drive؛ أعد الربط."
-        403 -> "تم التفويض، لكن تعذر الوصول إلى مجلد النسخ في Google Drive. تحقق من صلاحية الخدمة والحساب."
+        403 -> when (failure.reason) {
+            DriveFailureReason.API_DISABLED -> "تم التفويض، لكن Google Drive API غير مفعّلة أو غير متاحة في مشروع Google Cloud المرتبط بالتطبيق (403). راجع تفعيل الخدمة."
+            DriveFailureReason.SCOPE_INSUFFICIENT -> "تم التفويض، لكن الصلاحية الممنوحة لا تكفي للوصول إلى مجلد النسخ (403). أعد الربط ووافق على صلاحية التطبيق."
+            DriveFailureReason.ACCOUNT_POLICY -> "تم التفويض، لكن سياسة الحساب أو صلاحياته تمنع الوصول (403). جرّب حسابًا آخر أو راجع مسؤول الحساب."
+            DriveFailureReason.QUOTA -> "تم التفويض، لكن Google Drive رفض الطلب بسبب حد الاستخدام أو المساحة (403). تحقق من الحساب وحاول لاحقًا."
+            DriveFailureReason.UNKNOWN -> "تم التفويض، لكن تعذر الوصول إلى مجلد النسخ في Google Drive (403). تحقق من تفعيل Drive API وصلاحية الحساب."
+        }
         429 -> "تجاوزت الطلبات الحد المسموح مؤقتًا. أعد المحاولة لاحقًا."
         in 500..599 -> "خدمة Google Drive غير متاحة مؤقتًا. أعد المحاولة."
         else -> "تعذر التحقق من مجلد النسخ في Google Drive. أعد المحاولة."
