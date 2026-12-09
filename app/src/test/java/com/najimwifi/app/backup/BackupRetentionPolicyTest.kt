@@ -19,6 +19,26 @@ class BackupRetentionPolicyTest {
         assertTrue(BackupRetentionPolicy.mayDeleteOldVersions(true, true))
     }
 
+    @Test fun cleanupConsentNeverTransfersToAnotherAccount() {
+        val first = "first@example.invalid"
+        val second = "second@example.invalid"
+        assertTrue(BackupRetentionPolicy.isConsentForAccount(first, first))
+        assertFalse(BackupRetentionPolicy.isConsentForAccount(first, second))
+        assertFalse(BackupRetentionPolicy.isConsentForAccount(first, null))
+        assertFalse(BackupRetentionPolicy.isConsentForAccount(null, first))
+        assertFalse(BackupRetentionPolicy.isConsentForAccount(null, null))
+        assertFalse(BackupRetentionPolicy.isConsentForAccount("", ""))
+        assertFalse(BackupRetentionPolicy.isConsentForAccount(" ", " "))
+    }
+
+    @Test fun accountChangeRequiresFreshConsentEvenIfPreviousAccountWasApproved() {
+        val previous = "old@example.invalid"
+        val next = "new@example.invalid"
+        assertFalse(BackupRetentionPolicy.isConsentForAccount(previous, next))
+        assertFalse(BackupRetentionPolicy.isConsentForAccount(null, next))
+        assertTrue(BackupRetentionPolicy.isConsentForAccount(next, next))
+    }
+
     private fun version(day: Int, marked: Boolean, suffix: String = "abcdef01"): DriveBackupVersion {
         val date = day.toString().padStart(2, '0')
         val name = "Najim_202612${date}_010000_${suffix}" + if (marked) "_portable.njbak" else ".njbak"
