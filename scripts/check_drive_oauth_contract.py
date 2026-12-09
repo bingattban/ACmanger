@@ -32,5 +32,10 @@ assert 'inputData.getString(BackupScheduler.ACCOUNT_KEY)' in worker
 assert 'scheduler.scheduledAccount() != accountName' in worker
 assert 'workDataOf(ACCOUNT_KEY to accountName)' in scheduler
 assert 'remove(ACCOUNT_KEY)' in scheduler
+assert 'BackupRetentionPolicy.isConsentForAccount(cleanupConsentAccount, account)' in ui
+assert 'if (selectedAccount == account && cleanupAllowedFor(account))' in ui
+assert 'if (!enabled) {\n            cleanupConsentAccount = null' in ui
+assert 'if (selectedAccount != accountName) {\n                cleanupConsentAccount = null\n                scheduler.revokeCleanupConsent()' in ui
+assert 'scheduledAccount() != null && prefs.getBoolean("cleanup_approved", false)' in scheduler
 assert not list(root.rglob('*.keystore')) and not list(root.rglob('*.jks'))
 print('PASS: OAuth diagnostics, installed certificate SHA-1, no token logs, no private signing keys')
