@@ -106,7 +106,15 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     var scheduleExpanded by remember { mutableStateOf(currentStatus.enabled) }
     var weekly by remember { mutableStateOf(currentStatus.weekly) }
     var retention by remember { mutableStateOf(currentStatus.keep) }
-    var allowCleanup by remember { mutableStateOf(currentStatus.allowCleanup) }
+    var cleanupConsentAccount by remember {
+        mutableStateOf(selectedAccount?.takeIf {
+            currentStatus.enabled && currentStatus.allowCleanup &&
+                BackupRetentionPolicy.isConsentForAccount(scheduler.scheduledAccount(), it)
+        })
+    }
+    fun cleanupAllowedFor(account: String?): Boolean =
+        BackupRetentionPolicy.isConsentForAccount(cleanupConsentAccount, account)
+    val allowCleanup = cleanupAllowedFor(selectedAccount)
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
     var pendingTemp by remember { mutableStateOf<File?>(null) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
@@ -141,15 +149,16 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     fun changeCleanupConsent(approved: Boolean) {
-        if (approved) { allowCleanup = true } 
-        else {
+        if (approved) {
+            if (!busy && !authorizing && token != null) cleanupConsentAccount = selectedAccount
+        } else {
+            cleanupConsentAccount = null
             try {
                 scheduler.revokeCleanupConsent()
-                currentStatus = scheduler.status()
-                allowCleanup = false
             } catch (failure: Exception) {
-                allowCleanup = currentStatus.allowCleanup
                 issue = failure.message ?: "تعذر إلغاء إذن التنظيف"
+            } finally {
+                currentStatus = scheduler.status()
             }
         }
     }
@@ -159,6 +168,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         issue = null
         notice = null
         if (!enabled) {
+            cleanupConsentAccount = null
             try {
                 scheduler.disable()
                 currentStatus = scheduler.status()
@@ -169,11 +179,13 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
         try {
             require(token != null) { "اتصل بحساب Google Drive قبل تفعيل الجدولة" }
-            scheduler.enable(weekly, retention, allowCleanup, requireNotNull(selectedAccount))
+            val account = requireNotNull(selectedAccount)
+            val cleanup = cleanupAllowedFor(account)
+            scheduler.enable(weekly, retention, cleanup, account)
             currentStatus = scheduler.status()
             scheduleExpanded = true
             issue = null
-            notice = if (allowCleanup) "تم تفعيل النسخ؛ التنظيف يقتصر على الصيغة الجديدة" else "تم تفعيل النسخ دون حذف الإصدارات القديمة"
+            notice = if (cleanup) "تم تفعيل النسخ؛ التنظيف يقتصر على الصيغة الجديدة" else "تم تفعيل النسخ دون حذف الإصدارات القديمة"
         } catch (failure: Exception) { issue = failure.message ?: "تعذر تفعيل النسخ المجدول" }
     }
 
@@ -325,6 +337,11 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             return@rememberLauncherForActivityResult
         }
         try {
+            if (selectedAccount != accountName) {
+                cleanupConsentAccount = null
+                scheduler.revokeCleanupConsent()
+                currentStatus = scheduler.status()
+            }
             authorization.rememberSelectedAccount(accountName)
             selectedAccount = accountName
             beginAuthorization(accountName)
@@ -449,6 +466,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             onClick = {
                 task("الرفع إلى Google Drive") {
                     val access = requireNotNull(token)
+                    val account = requireNotNull(selectedAccount)
                     val dir = File(context.cacheDir, "backup_uploads").apply { require(isDirectory || mkdirs()) }
                     val archive = File.createTempFile("sending_", ".njbak", dir)
                     try {
@@ -456,7 +474,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
                         val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}_portable.njbak"
                         drive.upload(access, archive, name)
-                        notice = if (allowCleanup) {
+                        notice = if (selectedAccount == account && cleanupAllowedFor(account)) {
                             runCatching { drive.prune(access, retention) }.fold(
                                 onSuccess = { "تم الرفع؛ حُذف $it من الإصدارات الأقدم حسب اختيارك" },
                                 onFailure = { "تم الرفع بنجاح؛ تعذر تنظيف الإصدارات القديمة" }
@@ -536,11 +554,16 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                     }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = allowCleanup, role = Role.Checkbox, onValueChange = ::changeCleanupConsent).padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().toggleable(
+                        value = allowCleanup,
+                        enabled = !authorizing && (allowCleanup || (!busy && token != null)),
+                        role = Role.Checkbox,
+                        onValueChange = ::changeCleanupConsent
+                    ).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Checkbox(checked = allowCleanup, onCheckedChange = null)
-                    Text("أوافق على تنظيف النسخ الجديدة فقط بعد نجاح الرفع، مع إبقاء آخر $retention نسخ جديدة. جميع النسخ السابقة محمية.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text("أوافق على تنظيف النسخ الجديدة في الحساب المختار فقط بعد نجاح الرفع، مع إبقاء آخر $retention نسخ جديدة. جميع النسخ السابقة محمية.", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (currentStatus.enabled && (allowCleanup != currentStatus.allowCleanup || retention != currentStatus.keep || weekly != currentStatus.weekly)) {
                     Text("توجد تغييرات غير محفوظة في إعدادات الجدولة.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
