@@ -8,6 +8,10 @@ internal object BackupRetentionPolicy {
     fun mayDeleteOldVersions(jobEnabled: Boolean, ownerConsent: Boolean): Boolean =
         jobEnabled && ownerConsent
 
+    /** Cleanup consent belongs to one explicitly selected account, never a default account. */
+    fun isConsentForAccount(consentAccount: String?, account: String?): Boolean =
+        !account.isNullOrBlank() && consentAccount == account
+
     fun isMarkedPortable(name: String): Boolean = portableName.matches(name)
     fun isBackupName(name: String): Boolean = previousName.matches(name) || isMarkedPortable(name)
 
