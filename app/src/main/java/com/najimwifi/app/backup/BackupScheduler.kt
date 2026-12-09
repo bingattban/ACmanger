@@ -34,7 +34,8 @@ class BackupScheduler(context: Context) {
         prefs.getBoolean("weekly", false),
         prefs.getInt("keep", 10).coerceIn(2, 20),
         // No implicit consent when migrating schedules from earlier builds.
-        prefs.getBoolean("portable_v1", false) && prefs.getBoolean("cleanup_approved", false)
+        prefs.getBoolean("enabled", false) && prefs.getBoolean("portable_v1", false) &&
+            scheduledAccount() != null && prefs.getBoolean("cleanup_approved", false)
     )
 
     fun recordStatus(result: String) {
