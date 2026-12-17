@@ -95,7 +95,7 @@ class SiteBackupRoundTripTest {
                 listOf(SettlementCountInput(first.id, 15, 12, snap(first)),
                     SettlementCountInput(second.id, 6, 4, snap(second))), 0, 0, confirmed = true))
             val hide = dao.readSiteHistory(id).filter { it.packageId == first.id }
-            assertEquals(2, archive.remove(id, SiteHistoryRemoval(first.id,
+            assertEquals(3, archive.remove(id, SiteHistoryRemoval(first.id,
                 hide.map { it.siteDay() }.toSet(), hide.map { it.historyKey() }.toSet())))
             val savedRows = dao.readSiteHistory(id)
             assertEquals(SiteHistoryTotals(6, 2, 900), siteHistoryTotals(savedRows))
@@ -234,6 +234,7 @@ class SiteBackupRoundTripTest {
             assertEquals(0L, SalesSummaryRepository(restored).observeTotals(id, SalesDateRange.ALL).first().soldCards)
             assertEquals(5L, SalesSummaryRepository(restored).observeTotals(id, SalesDateRange.ALL, respectReset = false).first().soldCards)
             assertEquals(savedRows, restoredDao.readSiteHistory(id))
+            assertEquals(hide, restoredDao.readSiteHistory(id, archived = true))
             assertEquals(12L, restoredDao.currentBalance(id, first.id))
             assertEquals(4L, restoredDao.currentBalance(id, second.id))
             assertEquals(1440L, restored.financialDao().currentDebt(id))

@@ -2,6 +2,9 @@ package com.najimwifi.app.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.najimwifi.app.data.repository.SiteHistoryRepository
+import com.najimwifi.app.data.repository.ManualBalanceRepository
+import com.najimwifi.app.data.repository.SalesSummaryRepository
+import kotlinx.coroutines.flow.first
 import com.najimwifi.app.domain.contract.SettlementCountInput
 import com.najimwifi.app.domain.contract.SettlementRequest
 import com.najimwifi.app.domain.model.*
@@ -39,5 +42,42 @@ class SiteHistoryArchiveTest {
         f.deliver(f.p200, 2, "post-clear-delivery")
         assertEquals(SiteHistoryTotals(2, 0, 0), siteHistoryTotals(dao.readSiteHistory(id)))
         assertEquals(3L, f.cards(f.p200))
+        assertEquals(rows, dao.readSiteHistory(id, archived = true))
+
+        // Exercise the actual manual posting, business-date boundary, package and type scope.
+        val manual = ManualBalanceRepository(f.db)
+        manual.adjust(ManualBalanceRequest("archive-plus", id, f.p200.id, 3, f.snapshot(f.p200), 2, 0, true))
+        manual.adjust(ManualBalanceRequest("archive-minus", id, f.p200.id, 5, f.snapshot(f.p200), 0, 1, true))
+        f.deliver(f.p500, 4, "archive-other-delivery")
+        manual.adjust(ManualBalanceRequest("archive-other-plus", id, f.p500.id, 4, f.snapshot(f.p500), 1, 0, true))
+        val day = java.time.LocalDate.of(2025, 3, 10)
+        val interval = SalesDateRange.inclusive(day, day)
+        val raw = f.db.openHelper.writableDatabase
+        fun time(operation: String, at: Long) {
+            raw.execSQL("UPDATE card_movements SET committedAtEpochMillis = ? WHERE operationId = ?",
+                arrayOf<Any?>(at, operation))
+        }
+        time("archive-plus", interval.startInclusive)
+        time("archive-minus", interval.endExclusive)
+        time("archive-other-plus", interval.startInclusive)
+        time("post-clear-delivery", interval.startInclusive)
+        val filter = SiteHistoryFilter(interval, HistoryOperationType.MANUAL, f.p200.id)
+        val active = dao.readSiteHistory(id)
+        val selected = active.filter(filter::matches)
+        assertEquals(1, selected.size)
+        assertEquals("MANUAL_INCREASE", selected.single().operation)
+        assertEquals(2L, selected.single().quantity)
+        assertNull(selected.single().remaining)
+        assertEquals(SiteHistoryTotals(), siteHistoryTotals(selected))
+        val canonical = SalesSummaryRepository(f.db).observeTotals(id, SalesDateRange.ALL, false).first()
+        val filteredRequest = SiteHistoryRemoval(f.p200.id, setOf(day), selected.map { it.historyKey() }.toSet(), filter)
+        assertEquals(1, repo.remove(id, filteredRequest))
+        assertEquals(active.filterNot { it.historyKey() in filteredRequest.expectedKeys }, dao.readSiteHistory(id))
+        assertEquals(selected, dao.readSiteHistory(id, archived = true).filter(filter::matches))
+        assertEquals(4L, f.cards(f.p200))
+        assertEquals(5L, f.cards(f.p500))
+        assertEquals(540L, f.debt())
+        assertEquals(canonical, SalesSummaryRepository(f.db).observeTotals(id, SalesDateRange.ALL, false).first())
+        assertTrue(runCatching { repo.remove(id, filteredRequest) }.isFailure)
     }
 }

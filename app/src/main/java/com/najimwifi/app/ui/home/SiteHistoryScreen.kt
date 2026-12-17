@@ -1,6 +1,14 @@
 package com.najimwifi.app.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import com.najimwifi.app.domain.model.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -47,32 +55,84 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
     val homeState by viewModel.state.collectAsState()
     val packageCounts = remember(homeState.packages) { homeState.packages.associate { it.pkg.id to it.quantity } }
     val orderedPackages = rememberOrderedBalances(details.packages, packageCounts)
-    var rows by remember(customerId) { mutableStateOf<List<SiteHistoryRow>?>(null) }
-    var failure by remember(customerId) { mutableStateOf<String?>(null) }
+    var archived by rememberSaveable(customerId) { mutableStateOf(false) }
+    var periodName by rememberSaveable(customerId) { mutableStateOf(SalesPeriod.ALL.name) }
+    var typeName by rememberSaveable(customerId) { mutableStateOf(HistoryOperationType.ALL.name) }
+    var firstDate by rememberSaveable(customerId) { mutableStateOf(LocalDate.now(reportingZone).toString()) }
+    var lastDate by rememberSaveable(customerId) { mutableStateOf(firstDate) }
+    var showFilters by remember { mutableStateOf(false) }
+    var rows by remember(customerId, archived) { mutableStateOf<List<SiteHistoryRow>?>(null) }
+    var failure by remember(customerId, archived) { mutableStateOf<String?>(null) }
     var packageId by rememberSaveable(customerId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(viewModel, customerId) {
-        viewModel.observeSiteHistory(customerId).catch {
+    LaunchedEffect(viewModel, customerId, archived) {
+        viewModel.observeSiteHistory(customerId, archived).catch {
             failure = "تعذر قراءة سجل العمليات"
         }.collect { rows = it; failure = null }
     }
-    var selectedDays by remember(customerId, packageId) { mutableStateOf<Set<LocalDate>>(emptySet()) }
+    val today by produceState(LocalDate.now(reportingZone)) { while (true) { value = LocalDate.now(reportingZone); delay(60_000L) } }
+    val period = SalesPeriod.valueOf(periodName)
+    val kind = HistoryOperationType.valueOf(typeName)
+    val filter = remember(period, kind, packageId, today, firstDate, lastDate) {
+        SiteHistoryFilter(period.range(today, LocalDate.parse(firstDate), LocalDate.parse(lastDate)), kind, packageId)
+    }
+    var selectedDays by remember(customerId, archived, filter) { mutableStateOf<Set<LocalDate>>(emptySet()) }
     var pending by remember(customerId) { mutableStateOf<SiteHistoryRemoval?>(null) }
+    var pendingScope by remember(customerId) { mutableStateOf("") }
     var busy by remember(customerId) { mutableStateOf(false) }
     var feedback by remember(customerId) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = busy || packageId != null) { if (!busy) packageId = null }
+    val listState = rememberLazyListState()
+    LaunchedEffect(packageId, archived, filter) { listState.scrollToItem(0) }
+    val back: () -> Unit = { if (!busy) { when { packageId != null -> packageId = null; archived -> archived = false; else -> onBack() } } }
+    BackHandler(enabled = busy || packageId != null || archived, onBack = back)
     val selected = details.packages.firstOrNull { it.pkg.id == packageId }
-    val visible = remember(rows, packageId) {
-        rows.orEmpty().filter { packageId == null || it.packageId == packageId }
+    val visible = remember(rows, filter) { rows.orEmpty().filter(filter::matches) }
+    val packageOptions = remember(orderedPackages, rows) {
+        (orderedPackages.map { it.pkg.id to it.pkg.name } + rows.orEmpty().map { it.packageId to it.packageName.ifBlank { it.packageId } }).distinctBy { it.first }
     }
+    val rangeLabel = if (period == SalesPeriod.ALL) period.label else {
+        val from = Instant.ofEpochMilli(filter.range.startInclusive).atZone(reportingZone).toLocalDate()
+        val to = Instant.ofEpochMilli(filter.range.endExclusive - 1).atZone(reportingZone).toLocalDate()
+        "${period.label}: $from — $to"
+    }
+    val scopeLabel = "$rangeLabel · ${kind.label} · ${packageOptions.firstOrNull { it.first == packageId }?.second ?: "جميع الباقات"}"
     val totals = remember(visible) { runCatching { siteHistoryTotals(visible) }.getOrNull() }
     val scroll = rememberScrollState()
     val selectedRows = visible.filter { it.siteDay() in selectedDays }
+    val context = LocalContext.current
+    var exportRows by remember(customerId) { mutableStateOf<List<SiteHistoryRow>?>(null) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val captured = exportRows
+        exportRows = null
+        if (uri != null && captured != null) {
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use {
+                            SiteHistoryCsv.write(it, captured)
+                        }
+                    }
+                    feedback = "تم تصدير التقرير بنجاح"
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { feedback = "تعذر تصدير التقرير" }
+                finally { busy = false }
+            }
+        } else {
+            busy = false
+            if (uri != null) feedback = "تعذر استكمال التصدير؛ أعد المحاولة"
+        }
+    }
+    if (showFilters) HistoryFilterDialog(period, kind, packageId, LocalDate.parse(firstDate), LocalDate.parse(lastDate),
+        packageOptions, onDismiss = { showFilters = false }, onApply = { nextPeriod, nextKind, nextPackage, from, to ->
+            periodName = nextPeriod.name; typeName = nextKind.name; packageId = nextPackage
+            firstDate = from.toString(); lastDate = to.toString(); showFilters = false; feedback = null
+        })
     pending?.let { request ->
         AlertDialog(
             onDismissRequest = { if (!busy) pending = null },
             title = { Text(if (request.packageId == null) "تصفية السجل" else "حذف الأيام المحددة") },
-            text = { Text("سيتم حذف ${request.expectedKeys.size} عملية من سجل العرض وإعادة حساب العدادات. لن تتغير الأرصدة الحالية أو القيود المالية الأصلية.") },
+            text = { Text("سيتم أرشفة ${request.expectedKeys.size} عملية من سجل العرض ضمن: $pendingScope. لن تتغير الأرصدة الحالية أو القيود المالية الأصلية.") },
             confirmButton = {
                 Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError), shape = RoundedCornerShape(10.dp), onClick = {
                     if (!busy) {
@@ -85,7 +145,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Exception) {
-                                feedback = error.message ?: "تعذر تحديث السجل"
+                                feedback = "تعذر تحديث السجل؛ راجع العمليات وحددها مجددًا"
                             } finally {
                                 busy = false
                                 pending = null
@@ -100,18 +160,19 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
         )
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        state = listState,
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("site-history-list"),
         contentPadding = PaddingValues(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (selected == null) "سجل عمليات ${details.customer?.name.orEmpty()}" else "سجل ${selected.pkg.name}",
+                    if (archived) "الأرشيف — ${details.customer?.name.orEmpty()}" else if (selected == null) "سجل عمليات ${details.customer?.name.orEmpty()}" else "سجل ${selected.pkg.name}",
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                OutlinedButton(enabled = !busy, shape = RoundedCornerShape(10.dp), border = najimCardBorder(), onClick = { if (packageId != null) packageId = null else onBack() }) { Text("رجوع") }
+                OutlinedButton(enabled = !busy, shape = RoundedCornerShape(10.dp), border = najimCardBorder(), onClick = back) { Text("رجوع") }
             }
         }
         if (failure != null || details.error != null || totals == null) {
@@ -129,6 +190,20 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
             item { Text("الموقع غير موجود") }
         } else {
             item { HistoryCounters(totals) }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { showFilters = true }, enabled = !busy, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("الفلاتر") }
+                    OutlinedButton(onClick = { archived = !archived; feedback = null }, enabled = !busy, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text(if (archived) "السجل النشط" else "الأرشيف") }
+                    OutlinedButton(onClick = {
+                        exportRows = visible.toList()
+                        busy = true
+                        try { export.launch("najim-site-history.csv") }
+                        catch (_: Exception) { exportRows = null; busy = false; feedback = "تعذر فتح منتقي الملفات" }
+                    }, enabled = !busy && visible.isNotEmpty(), modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("تصدير التقرير") }
+                }
+                Text(scopeLabel, style = MaterialTheme.typography.bodySmall)
+                if (archived) Text("عرض فقط", style = MaterialTheme.typography.labelMedium)
+            }
             feedback?.let { message ->
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,9 +213,10 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                 }
             }
             if (packageId == null) {
-                item {
+                if (!archived) item {
                     OutlinedButton(enabled = visible.isNotEmpty() && !busy, onClick = {
-                        pending = SiteHistoryRemoval(null, emptySet(), visible.map { it.historyKey() }.toSet())
+                        pendingScope = scopeLabel
+                        pending = SiteHistoryRemoval(null, emptySet(), visible.map { it.historyKey() }.toSet(), filter)
                     }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, if (visible.isNotEmpty() && !busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("تصفية السجل") }
                 }
                 if (details.packages.isNotEmpty()) item(key = "history-package-grid") {
@@ -149,43 +225,46 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                         PackageBalanceCard(
                             packageName = entry.pkg.name, displayValue = formatGroupedNumber(count.toLong()),
                             colorArgb = entry.pkg.colorArgb, caption = "عملية",
-                            onClick = { packageId = entry.pkg.id }
+                            onClick = { if (!busy) packageId = entry.pkg.id }
                         )
                     }
                 }
-            } else {
-                if (visible.isEmpty()) item { Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = najimCardBorder()) { Text("لا توجد عمليات لهذه الباقة", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            }
+            run {
+                if (visible.isEmpty()) item { Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = najimCardBorder()) { Text(if (packageId != null) "لا توجد عمليات لهذه الباقة" else if (archived) "لا توجد عمليات مؤرشفة" else "لا توجد عمليات ضمن الفلاتر", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 else {
-                    item {
+                    if (!archived && packageId != null) item {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("الأيام المحددة: ${selectedDays.size}", Modifier.weight(1f))
                             TextButton(enabled = selectedRows.isNotEmpty() && !busy, onClick = {
                                 val id = packageId ?: return@TextButton
-                                pending = SiteHistoryRemoval(id, selectedDays, selectedRows.map { it.historyKey() }.toSet())
+                                pendingScope = "$scopeLabel · الأيام المحددة: ${selectedDays.size}"
+                                pending = SiteHistoryRemoval(id, selectedDays, selectedRows.map { it.historyKey() }.toSet(), filter)
                             }) { Text("حذف المحدد", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                     item {
                         Row(Modifier.horizontalScroll(scroll).background(MaterialTheme.colorScheme.surfaceContainerLow), verticalAlignment = Alignment.CenterVertically) {
-                            Text("تحديد اليوم", Modifier.width(80.dp).padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            listOf("اليوم والتاريخ", "نوع العملية", "عدد الكروت", "الكروت المتبقية", "المبلغ المستحق")
+                            if (!archived && packageId != null) Text("تحديد اليوم", Modifier.width(80.dp).padding(8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            listOf("اليوم والتاريخ", "نوع العملية", "عدد الكروت", "الكروت المتبقية", "المبلغ المستحق", "الباقة")
                                 .forEachIndexed { i, title -> HistoryCell(title, i, true) }
                         }
                     }
                     items(visible, key = { it.operation + ":" + it.rowId }) { row ->
                         Row(Modifier.horizontalScroll(scroll).background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
                             val day = row.siteDay()
-                            Box(Modifier.width(80.dp), contentAlignment = Alignment.Center) {
+                            if (!archived && packageId != null) Box(Modifier.width(80.dp), contentAlignment = Alignment.Center) {
                                 Checkbox(
                                     checked = day in selectedDays, enabled = !busy,
                                     onCheckedChange = { checked -> selectedDays = if (checked) selectedDays + day else selectedDays - day }
                                 )
                             }
                             HistoryCell(historyDate.format(Instant.ofEpochMilli(row.occurredAt)), 0)
-                            HistoryCell(if (row.operation == "DELIVERY") "إضافة" else "محاسبة", 1)
-                            HistoryCell(row.quantity.toString(), 2)
+                            HistoryCell(row.operationLabel(), 1)
+                            HistoryCell(row.quantityLabel(), 2)
                             HistoryCell(row.remaining?.toString() ?: "—", 3)
                             HistoryCell(row.amountDueMinor?.toString() ?: "—", 4)
+                            HistoryCell(row.packageName.ifBlank { row.packageId }, 5)
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }

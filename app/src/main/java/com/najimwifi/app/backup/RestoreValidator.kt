@@ -197,6 +197,8 @@ class RestoreValidator {
             SELECT m.recordId FROM archive_memberships m
             WHERE (m.recordType = 'SITE_HISTORY_DELIVERY' AND NOT EXISTS
                 (SELECT 1 FROM card_movements c WHERE c.id = m.recordId AND c.kind = 'DELIVERY'))
+               OR (m.recordType = 'SITE_HISTORY_MANUAL' AND NOT EXISTS
+                (SELECT 1 FROM card_movements c WHERE c.id = m.recordId AND c.kind = 'MANUAL_ADJUSTMENT'))
                OR (m.recordType = 'SITE_HISTORY_SETTLEMENT' AND NOT EXISTS
                 (SELECT 1 FROM settlement_lines l WHERE l.id = m.recordId))
             LIMIT 1

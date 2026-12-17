@@ -177,7 +177,7 @@ class SiteWorkflowIntegrationTest {
         val first = before.filter { it.packageId == f.p200.id }
         assertEquals(SiteHistoryTotals(10, 4, 720), siteHistoryTotals(first))
         assertEquals(11L, first.single { it.operation == "SETTLEMENT" }.remaining)
-        assertEquals(2, archive.remove(id, SiteHistoryRemoval(f.p200.id,
+        assertEquals(3, archive.remove(id, SiteHistoryRemoval(f.p200.id,
             first.map { it.siteDay() }.toSet(), first.map { it.historyKey() }.toSet())))
         assertEquals(SiteHistoryTotals(6, 2, 900), siteHistoryTotals(dao.readSiteHistory(id)))
         assertEquals(11L, f.cards(f.p200))

@@ -27,6 +27,7 @@ class SiteHistoryRepository(private val db: NajimDatabase) {
                 when (row.operation) {
                     "DELIVERY" -> ArchivedRecordType.SITE_HISTORY_DELIVERY
                     "SETTLEMENT" -> ArchivedRecordType.SITE_HISTORY_SETTLEMENT
+                    "MANUAL_INCREASE", "MANUAL_DECREASE" -> ArchivedRecordType.SITE_HISTORY_MANUAL
                     else -> error("Unsupported history operation")
                 },
                 row.rowId, id
