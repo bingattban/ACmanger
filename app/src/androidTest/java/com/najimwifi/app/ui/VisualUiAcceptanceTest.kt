@@ -21,6 +21,15 @@ import com.najimwifi.app.AppSafeContent
 import com.najimwifi.app.data.settings.AppearanceMode
 import com.najimwifi.app.ui.home.PackageBalanceCard
 import com.najimwifi.app.ui.home.AdaptivePackageGrid
+import com.najimwifi.app.ui.home.HistoryCounters
+import com.najimwifi.app.domain.model.SiteHistoryTotals
+import com.najimwifi.app.ui.settings.PackageOrderingSection
+import com.najimwifi.app.data.settings.PackageOrder
+import com.najimwifi.app.data.settings.PackageSortKey
+import com.najimwifi.app.data.settings.SettingsStore
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import com.najimwifi.app.ui.theme.NajimWifiTheme
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
@@ -172,6 +181,64 @@ class VisualUiAcceptanceTest {
         assertTrue(wideFirst.left > wideSecond.left && wideSecond.left > wideThird.left)
         assertTrue(wideThird.left >= wideGrid.left - 1f)
         assertTrue(wideFirst.right <= wideGrid.right + 1f)
+    }
+
+
+    @Test fun historyCountersHaveEqualMeasuredWidthAndHeight() {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                NajimWifiTheme(AppearanceMode.LIGHT) {
+                    Box(Modifier.width(300.dp)) {
+                        HistoryCounters(SiteHistoryTotals(1000, 800, 123456789))
+                    }
+                }
+            }
+        }
+        val bounds = (0..2).map {
+            compose.onNodeWithTag("history-counter-$it").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        bounds.drop(1).forEach {
+            assertEquals(bounds.first().width, it.width, 1f)
+            assertEquals(bounds.first().height, it.height, 1f)
+            assertEquals(bounds.first().top, it.top, 1f)
+        }
+        assertTrue(bounds[0].left > bounds[1].left && bounds[1].left > bounds[2].left)
+    }
+
+    @Test fun packageOrderDropdownsChangeCriterionAndDirection() {
+        val selected = mutableStateOf(PackageOrder())
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                NajimWifiTheme(AppearanceMode.LIGHT) {
+                    PackageOrderingSection(selected.value) { selected.value = it }
+                }
+            }
+        }
+        compose.onNodeWithText("ترتيب الباقات حسب").assertIsDisplayed()
+        compose.onNodeWithText("القيمة").performClick()
+        compose.onNodeWithText("تاريخ الإضافة").performClick()
+        compose.onNodeWithText("من الأقدم للأحدث").performClick()
+        compose.onNodeWithText("من الأحدث للأقدم").performClick()
+        compose.runOnIdle { assertEquals(PackageOrder(PackageSortKey.ADDED_DATE, false), selected.value) }
+        compose.onNodeWithText("تاريخ الإضافة").performClick()
+        compose.onNodeWithText("ترتيب أبجدي").performClick()
+        compose.onNodeWithText("من ي~أ").assertIsDisplayed()
+        compose.onNodeWithText("ترتيب أبجدي").performClick()
+        compose.onNodeWithText("عدد الكروت").performClick()
+        compose.onNodeWithText("من الأكبر للأصغر").assertIsDisplayed()
+    }
+
+    @Test fun packageOrderPersistsAcrossSettingsStoreInstances() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = SettingsStore(context)
+        val previous = store.settings.first().packageOrder
+        val changed = PackageOrder(PackageSortKey.CARD_COUNT, false)
+        try {
+            store.setPackageOrder(changed)
+            assertEquals(changed, SettingsStore(context).settings.first().packageOrder)
+        } finally {
+            store.setPackageOrder(previous)
+        }
     }
 
 }
