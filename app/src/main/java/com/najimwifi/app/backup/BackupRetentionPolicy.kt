@@ -12,8 +12,11 @@ internal object BackupRetentionPolicy {
     fun isConsentForAccount(consentAccount: String?, account: String?): Boolean =
         !account.isNullOrBlank() && consentAccount == account
 
+    private val protectedName = Regex("Najim_[0-9]{8}_[0-9]{6}_[a-f0-9]{8}_protected\\.njbak")
+
+    fun isMarkedProtected(name: String): Boolean = protectedName.matches(name)
     fun isMarkedPortable(name: String): Boolean = portableName.matches(name)
-    fun isBackupName(name: String): Boolean = previousName.matches(name) || isMarkedPortable(name)
+    fun isBackupName(name: String): Boolean = previousName.matches(name) || isMarkedPortable(name) || isMarkedProtected(name)
 
     /**
      * Unmarked names may hold encrypted legacy backups or early portable exports.

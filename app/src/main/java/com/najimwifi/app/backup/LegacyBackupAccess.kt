@@ -13,7 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal enum class BackupKind { PORTABLE, LEGACY_ENCRYPTED }
+internal enum class BackupKind { PORTABLE, LEGACY_ENCRYPTED, PROTECTED }
 
 internal object LegacyBackupAccess {
     internal fun detect(input: InputStream): BackupKind {
@@ -22,6 +22,7 @@ internal object LegacyBackupAccess {
         return when (String(magic, Charsets.US_ASCII)) {
             "NJWPORT1" -> BackupKind.PORTABLE
             "NJWBAK01" -> BackupKind.LEGACY_ENCRYPTED
+            "NJWBAK02" -> BackupKind.PROTECTED
             else -> error("صيغة النسخة الاحتياطية غير مدعومة")
         }
     }

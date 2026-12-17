@@ -20,6 +20,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 object BackupEncryption {
     private val MAGIC = "NJWBAK01".toByteArray(Charsets.US_ASCII)
+    private val PROTECTED_MAGIC = "NJWBAK02".toByteArray(Charsets.US_ASCII)
     private const val ITERATIONS = 600_000
     private const val KEY_BYTES = 32
     private const val SALT_BYTES = 16
@@ -31,15 +32,23 @@ object BackupEncryption {
         destination: OutputStream,
         phrase: CharArray,
         writePlaintext: (OutputStream) -> Unit
+    ) = encryptVersion(destination, phrase, MAGIC, writePlaintext)
+
+    internal fun encryptProtected(destination: OutputStream, phrase: CharArray, writePlaintext: (OutputStream) -> Unit) =
+        encryptVersion(destination, phrase, PROTECTED_MAGIC, writePlaintext)
+
+    private fun encryptVersion(
+        destination: OutputStream, phrase: CharArray, magic: ByteArray,
+        writePlaintext: (OutputStream) -> Unit
     ) {
-        require(phrase.size in 12..256) { "عبارة الاسترداد يجب ألا تقل عن 12 حرفًا" }
+        require(phrase.size in 12..256) { "كلمة مرور النسخة يجب أن تكون بين 12 و256 حرفًا" }
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val prefix = ByteArray(NONCE_PREFIX_BYTES).also(random::nextBytes)
         val key = derive(phrase, salt, ITERATIONS)
         try {
             val header = ByteBuffer.allocate(MAGIC.size + 4 + SALT_BYTES + NONCE_PREFIX_BYTES)
-                .put(MAGIC).putInt(ITERATIONS).put(salt).put(prefix).array()
+                .put(magic).putInt(ITERATIONS).put(salt).put(prefix).array()
             val out = DataOutputStream(destination)
             out.write(header)
             val encrypted = FrameWriter(out, key, header, prefix)
@@ -60,11 +69,12 @@ object BackupEncryption {
         phrase: CharArray,
         consumePlaintext: (InputStream) -> T
     ): T {
-        require(phrase.isNotEmpty()) { "عبارة الاسترداد مطلوبة" }
+        require(phrase.size in 1..256) { "عبارة الاسترداد مطلوبة" }
         val input = DataInputStream(source)
         val header = ByteArray(MAGIC.size + 4 + SALT_BYTES + NONCE_PREFIX_BYTES)
         input.readFully(header)
-        require(header.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
+        val magic = header.copyOfRange(0, MAGIC.size)
+        require(magic.contentEquals(MAGIC) || magic.contentEquals(PROTECTED_MAGIC)) {
             "صيغة النسخة الاحتياطية غير معروفة"
         }
         val rounds = ByteBuffer.wrap(header, MAGIC.size, 4).int

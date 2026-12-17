@@ -34,7 +34,7 @@ internal fun BackupFeedbackDialog(message: String, failed: Boolean, onDismiss: (
 }
 
 internal fun backupFailureMessage(error: Exception): String = when (error) {
-    is javax.crypto.AEADBadTagException -> "تعذر فك تشفير النسخة القديمة؛ العبارة غير صحيحة أو الملف تالف."
+    is javax.crypto.AEADBadTagException -> "تعذر فك تشفير النسخة؛ كلمة المرور أو العبارة غير صحيحة أو الملف تالف."
     is java.net.UnknownHostException -> "تعذر الوصول إلى السيرفر. تحقق من اتصال الإنترنت."
     is java.net.SocketTimeoutException -> "انتهت مهلة الاتصال بالسيرفر. أعد المحاولة."
     is java.net.ConnectException -> "تعذر الاتصال بالسيرفر. أعد المحاولة."
