@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,6 +38,7 @@ fun SalesSummaryRoute(repository: SalesSummaryRepository, onBack: () -> Unit) {
     var showingCustomers by rememberSaveable { mutableStateOf(false) }
     var customerId by rememberSaveable { mutableStateOf<String?>(null) }
     var resetDialog by remember { mutableStateOf(false) }
+    var showingReports by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -54,13 +56,14 @@ fun SalesSummaryRoute(repository: SalesSummaryRepository, onBack: () -> Unit) {
         if (!busy) {
             when {
                 resetDialog -> resetDialog = false
+                showingReports -> showingReports = false
                 customerId != null -> { customerId = null; showingCustomers = true; feedback = null }
                 showingCustomers -> { showingCustomers = false; feedback = null }
                 else -> onBack()
             }
         }
     }
-    BackHandler(enabled = busy || resetDialog || showingCustomers || customerId != null, onBack = goBack)
+    BackHandler(enabled = busy || resetDialog || showingReports || showingCustomers || customerId != null, onBack = goBack)
     var customers by remember(repository, retry) { mutableStateOf<List<CustomerEntity>?>(null) }
     var customersFailed by remember(repository, retry) { mutableStateOf(false) }
     LaunchedEffect(repository, retry) {
@@ -69,6 +72,10 @@ fun SalesSummaryRoute(repository: SalesSummaryRepository, onBack: () -> Unit) {
         catch (_: Exception) { customersFailed = true; customers = null }
     }
     val selected = customers?.firstOrNull { it.id == customerId }
+    if (showingReports && range != null && customers != null && !customersFailed && (customerId == null || selected != null)) {
+        ReportsStatisticsScreen(repository, customerId, selected?.let { "${it.name} — ${it.location}" } ?: "جميع العملاء", period, range, today, goBack)
+        return
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         StitchPageHeader(if (showingCustomers && customerId == null) "العملاء" else "ملخص المبيعات", onBack = goBack)
         if (customersFailed) {
@@ -94,7 +101,11 @@ fun SalesSummaryRoute(repository: SalesSummaryRepository, onBack: () -> Unit) {
         } else if (customerId != null && selected == null) {
             Text("العميل غير موجود")
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp),
+            TextButton(onClick = { showingReports = true }, enabled = !busy && range != null,
+                modifier = Modifier.fillMaxWidth()) {
+                Text("التقارير والإحصائيات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            LazyColumn(modifier = Modifier.testTag("sales-summary-list"), verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Text(selected?.name ?: "جميع العملاء", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
