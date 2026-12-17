@@ -207,9 +207,9 @@ class HomeViewModel(
     suspend fun removeSiteHistory(customerId: String, request: com.najimwifi.app.domain.model.SiteHistoryRemoval): Int =
         com.najimwifi.app.data.repository.SiteHistoryRepository(database).remove(customerId, request)
 
-    fun observeSiteHistory(customerId: String): kotlinx.coroutines.flow.Flow<List<SiteHistoryRow>> {
+    fun observeSiteHistory(customerId: String, archived: Boolean = false): kotlinx.coroutines.flow.Flow<List<SiteHistoryRow>> {
         require(customerId.isNotBlank())
-        return database.cardMovementDao().observeSiteHistory(customerId).distinctUntilChanged()
+        return database.cardMovementDao().observeSiteHistory(customerId, archived).distinctUntilChanged()
     }
 
     fun observeCustomerDetails(

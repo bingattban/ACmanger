@@ -95,7 +95,7 @@ class SiteBackupRoundTripTest {
                 listOf(SettlementCountInput(first.id, 15, 12, snap(first)),
                     SettlementCountInput(second.id, 6, 4, snap(second))), 0, 0, confirmed = true))
             val hide = dao.readSiteHistory(id).filter { it.packageId == first.id }
-            assertEquals(2, archive.remove(id, SiteHistoryRemoval(first.id,
+            assertEquals(3, archive.remove(id, SiteHistoryRemoval(first.id,
                 hide.map { it.siteDay() }.toSet(), hide.map { it.historyKey() }.toSet())))
             val savedRows = dao.readSiteHistory(id)
             assertEquals(SiteHistoryTotals(6, 2, 900), siteHistoryTotals(savedRows))

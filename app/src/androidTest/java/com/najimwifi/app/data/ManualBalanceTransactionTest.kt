@@ -16,7 +16,7 @@ class ManualBalanceTransactionTest {
     @Before fun setup() = runBlocking { f = AccountingTestFixture(); f.seed() }
     @After fun teardown() = f.close()
 
-    @Test fun adjustmentIsIdempotentAndNeverChangesHistoryOrDebt() = runBlocking {
+    @Test fun adjustmentIsIdempotentAndNeverChangesSalesOrDebt() = runBlocking {
         f.deliver(f.p200, 10, "manual-test-delivery")
         val id = f.customer.id
         val dao = f.db.cardMovementDao()
@@ -30,7 +30,11 @@ class ManualBalanceTransactionTest {
         val minus = plus.copy(operationId = "manual-minus", expectedBalance = 15, increase = 0, decrease = 4)
         repo.adjust(minus)
         assertEquals(11L, f.cards(f.p200))
-        assertEquals(history, dao.readSiteHistory(id))
+        val updated = dao.readSiteHistory(id)
+        assertEquals(history, updated.filter { it.operation == "DELIVERY" })
+        assertEquals(siteHistoryTotals(history), siteHistoryTotals(updated))
+        assertEquals(5L, updated.single { it.operation == "MANUAL_INCREASE" }.quantity)
+        assertEquals(-4L, updated.single { it.operation == "MANUAL_DECREASE" }.quantity)
         assertEquals(debt, f.db.financialDao().currentDebt(id))
         assertTrue(runCatching { repo.adjust(minus.copy(operationId = "stale")) }.isFailure)
         assertTrue(runCatching { repo.adjust(minus.copy(operationId = "negative", expectedBalance = 11, decrease = 12)) }.isFailure)
