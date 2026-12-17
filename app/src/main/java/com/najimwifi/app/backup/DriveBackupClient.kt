@@ -102,9 +102,11 @@ class DriveBackupClient(private val context: Context) {
     /** Resumable HTTPS upload streams the portable archive, not plaintext SQLite. */
     suspend fun upload(token: String, archive: File, filename: String): DriveBackupVersion =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            require(BackupRetentionPolicy.isMarkedPortable(filename) && archive.isFile)
-            require(archive.inputStream().use { LegacyBackupAccess.detect(it) } == BackupKind.PORTABLE) {
-                "لا يمكن رفع نسخة غير محمولة باسم الصيغة الجديدة"
+            require(archive.isFile)
+            val kind = archive.inputStream().use { LegacyBackupAccess.detect(it) }
+            require((BackupRetentionPolicy.isMarkedPortable(filename) && kind == BackupKind.PORTABLE) ||
+                (BackupRetentionPolicy.isMarkedProtected(filename) && kind == BackupKind.PROTECTED)) {
+                "اسم النسخة لا يطابق صيغة الحماية"
             }
             require(archive.length() in 1..MAX_BYTES)
             val metadata = JSONObject().apply {

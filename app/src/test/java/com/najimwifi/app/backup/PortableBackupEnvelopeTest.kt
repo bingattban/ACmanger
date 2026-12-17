@@ -36,6 +36,7 @@ class PortableBackupEnvelopeTest {
     @Test fun detectBothFormatsWithoutGuessingOrDecrypting() {
         assertEquals(BackupKind.PORTABLE, LegacyBackupAccess.detect(ByteArrayInputStream(archive())))
         assertEquals(BackupKind.LEGACY_ENCRYPTED, LegacyBackupAccess.detect(ByteArrayInputStream("NJWBAK01".toByteArray())))
+        assertEquals(BackupKind.PROTECTED, LegacyBackupAccess.detect(ByteArrayInputStream("NJWBAK02".toByteArray())))
         assertTrue(runCatching { LegacyBackupAccess.detect(ByteArrayInputStream("invalid!".toByteArray())) }.isFailure)
         assertTrue(runCatching { LegacyBackupAccess.detect(ByteArrayInputStream(byteArrayOf(1))) }.isFailure)
     }

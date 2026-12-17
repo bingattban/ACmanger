@@ -37,7 +37,16 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
     suspend fun inspectBackup(source: Uri): BackupPreview =
         mutex.withLock { importer.preview(source, null) }
 
-    // Legacy export is retained for regression tests; production exports are passwordless.
+    /** Explicit manual protection; never used by the scheduler or automatic rescue. */
+    suspend fun createProtectedBackup(destination: Uri, password: CharArray): BackupPreview =
+        mutex.withLock {
+            require(password.size in 12..256 && password.any { !it.isWhitespace() }) {
+                "كلمة مرور النسخة يجب أن تكون بين 12 و256 حرفًا وغير فارغة"
+            }
+            exporter.export(destination, password, protectedFormat = true)
+        }
+
+    // Legacy export retained for compatibility regression tests.
     internal suspend fun createBackup(destination: Uri, recoveryPhrase: CharArray): BackupPreview =
         mutex.withLock { exporter.export(destination, recoveryPhrase) }
 

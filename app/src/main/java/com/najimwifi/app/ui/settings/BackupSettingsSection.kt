@@ -47,6 +47,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -119,6 +121,12 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     var pendingTemp by remember { mutableStateOf<File?>(null) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var legacyRequired by remember { mutableStateOf(false) }
+    var protectedRestore by remember { mutableStateOf(false) }
+    var protectManual by remember { mutableStateOf(false) }
+    var passwordTarget by remember { mutableStateOf<String?>(null) }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var pendingLocalPassword by remember { mutableStateOf<CharArray?>(null) }
     var legacyInput by remember { mutableStateOf("") }
     var legacyKey by remember { mutableStateOf<CharArray?>(null) }
     var restartNeeded by remember { mutableStateOf(false) }
@@ -218,6 +226,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
 
     fun clearPending() {
         legacyRequired = false
+        protectedRestore = false
         legacyInput = ""
         legacyKey?.fill('\u0000')
         legacyKey = null
@@ -233,6 +242,11 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 val inspected = local.inspectBackup(uri)
                 pendingUri = uri
                 preview = inspected
+            }
+            BackupKind.PROTECTED -> {
+                pendingUri = uri
+                protectedRestore = true
+                legacyRequired = true
             }
             BackupKind.LEGACY_ENCRYPTED -> {
                 pendingUri = uri
@@ -360,10 +374,64 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             }
     }
 
+    fun clearNewPassword() {
+        passwordTarget = null
+        newPassword = ""
+        confirmPassword = ""
+    }
+
+    fun uploadManual(password: CharArray?) {
+        if (busy || authorizing || token == null || selectedAccount == null) {
+            password?.fill('\u0000')
+            issue = "اتصل بحساب Google Drive قبل الرفع"
+            return
+        }
+        task("الرفع إلى Google Drive") {
+            try {
+                    val access = requireNotNull(token)
+                    val account = requireNotNull(selectedAccount)
+                    val dir = File(context.cacheDir, "backup_uploads").apply { require(isDirectory || mkdirs()) }
+                    val archive = File.createTempFile("sending_", ".njbak", dir)
+                    try {
+                        if (password == null) local.createBackup(Uri.fromFile(archive))
+                        else local.createProtectedBackup(Uri.fromFile(archive), password)
+                        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
+                        val identifier = UUID.randomUUID().toString().take(8)
+                        val name = if (password == null) "Najim_${stamp}_${identifier}_portable.njbak"
+                            else "Najim_${stamp}_${identifier}_protected.njbak"
+                        drive.upload(access, archive, name)
+                        notice = if (password == null && selectedAccount == account && cleanupAllowedFor(account)) {
+                            runCatching { drive.prune(access, retention) }.fold(
+                                onSuccess = { "تم الرفع؛ حُذف $it من الإصدارات الأقدم حسب اختيارك" },
+                                onFailure = { "تم الرفع بنجاح؛ تعذر تنظيف الإصدارات القديمة" }
+                            )
+                        } else { "تم الرفع بنجاح؛ لم تُحذف أي نسخة قديمة" }
+                        try { versions = drive.list(access) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { notice = notice.orEmpty() + "؛ تعذر تحديث قائمة النسخ" }
+                    } finally { archive.delete() }
+            } finally { password?.fill('\u0000') }
+        }
+    }
+
     val createLocal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) task("التصدير المحلي", "تم تصدير النسخة الاحتياطية وحفظها على الهاتف بنجاح") {
             local.createBackup(uri)
         } else notice = "أُلغي التصدير؛ لم تُنشأ نسخة جديدة"
+    }
+
+    // Never downgrade a protected export if the Activity was recreated.
+    val createProtectedLocal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val password = pendingLocalPassword
+        pendingLocalPassword = null
+        if (uri == null) {
+            password?.fill('\u0000')
+            notice = "أُلغي التصدير؛ لم تُنشأ نسخة جديدة"
+        } else if (password == null || busy) {
+            password?.fill('\u0000')
+            issue = "تعذر إكمال النسخة المحمية؛ لم تُكتب بيانات. أعد التصدير بكلمة المرور."
+        } else task("التصدير المحلي المحمي", "تم تصدير النسخة المحمية بنجاح") {
+            try { local.createProtectedBackup(uri, password) }
+            finally { password.fill('\u0000') }
+        }
     }
 
     val openLocal = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -373,13 +441,24 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         } else notice = "أُلغي اختيار النسخة؛ لم تتغير البيانات"
     }
 
-    DisposableEffect(Unit) { onDispose { legacyKey?.fill('\u0000'); pendingTemp?.delete() } }
+    DisposableEffect(Unit) { onDispose {
+        legacyKey?.fill('\u0000'); pendingTemp?.delete()
+        pendingLocalPassword?.fill('\u0000')
+    } }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         if (showTitle) Text("النسخ الاحتياطي والاستعادة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         
-        Text("النسخ الجديدة لا تتطلب كلمة مرور. احتفظ بالملف في مكان آمن؛ من يحصل عليه يستطيع قراءة بياناته. تبقى قاعدة بيانات التطبيق مشفرة.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("النسخ اليدوية دون كلمة مرور افتراضيًا. احتفظ بالملفات غير المحمية في مكان آمن؛ من يحصل عليها يستطيع قراءة بياناتها. تبقى قاعدة بيانات التطبيق مشفرة.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().toggleable(value = protectManual, enabled = !busy && !authorizing,
+            role = Role.Checkbox, onValueChange = { protectManual = it }).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Checkbox(checked = protectManual, onCheckedChange = null)
+            Text("حماية النسخة اليدوية بكلمة مرور (الهاتف أو Drive)", Modifier.weight(1f))
+        }
+        Text("النسخ المجدولة تبقى دون كلمة مرور. لا تُحذف النسخ المحمية تلقائيًا.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (busy || authorizing) {
             androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("جارٍ تنفيذ العملية...", style = MaterialTheme.typography.bodyMedium)
@@ -389,7 +468,8 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             onClick = {
                 try {
                     val timestamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
-                    createLocal.launch("Najim_${timestamp}.njbak")
+                    if (protectManual) passwordTarget = "local"
+                    else createLocal.launch("Najim_${timestamp}.njbak")
                 } catch (e: Exception) { issue = e.message }
             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
         ) { Text("تصدير نسخة احتياطية إلى الهاتف", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
@@ -464,25 +544,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         Button(
             enabled = !busy && !authorizing && token != null,
             onClick = {
-                task("الرفع إلى Google Drive") {
-                    val access = requireNotNull(token)
-                    val account = requireNotNull(selectedAccount)
-                    val dir = File(context.cacheDir, "backup_uploads").apply { require(isDirectory || mkdirs()) }
-                    val archive = File.createTempFile("sending_", ".njbak", dir)
-                    try {
-                        local.createBackup(Uri.fromFile(archive))
-                        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
-                        val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}_portable.njbak"
-                        drive.upload(access, archive, name)
-                        notice = if (selectedAccount == account && cleanupAllowedFor(account)) {
-                            runCatching { drive.prune(access, retention) }.fold(
-                                onSuccess = { "تم الرفع؛ حُذف $it من الإصدارات الأقدم حسب اختيارك" },
-                                onFailure = { "تم الرفع بنجاح؛ تعذر تنظيف الإصدارات القديمة" }
-                            )
-                        } else { "تم الرفع بنجاح؛ لم تُحذف أي نسخة قديمة" }
-                        try { versions = drive.list(access) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { notice = notice.orEmpty() + "؛ تعذر تحديث قائمة النسخ" }
-                    } finally { archive.delete() }
-                }
+                if (protectManual) passwordTarget = "drive" else uploadManual(null)
             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
         ) {
@@ -507,7 +569,11 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(if (BackupRetentionPolicy.isMarkedPortable(item.name)) "نسخة جديدة — دون عبارة" else "نسخة سابقة — محمية من التنظيف التلقائي", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(when {
+                        BackupRetentionPolicy.isMarkedProtected(item.name) -> "نسخة محمية بكلمة مرور — خارج التنظيف التلقائي"
+                        BackupRetentionPolicy.isMarkedPortable(item.name) -> "نسخة جديدة — دون عبارة"
+                        else -> "نسخة سابقة — محمية من التنظيف التلقائي"
+                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("الحجم: ${item.size} بايت | ${item.createdTime}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(
                         enabled = !busy && !authorizing && token != null, 
@@ -582,20 +648,63 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         if (restartNeeded) { Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) { Text("نجحت الاستعادة. أغلق التطبيق وافتحه مجددًا لتحديث جميع الشاشات.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium) } }
     }
 
+    passwordTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = ::clearNewPassword,
+            title = { Text("حماية النسخة بكلمة مرور") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("استخدم كلمة مرور مستقلة من 12 إلى 256 حرفًا. لا يمكن استعادة كلمة المرور إذا فُقدت.")
+                    OutlinedTextField(value = newPassword, onValueChange = { newPassword = it.take(256) },
+                        label = { Text("كلمة مرور النسخة") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    OutlinedTextField(value = confirmPassword, onValueChange = { confirmPassword = it.take(256) },
+                        label = { Text("تأكيد كلمة المرور") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    if (confirmPassword.isNotEmpty() && newPassword != confirmPassword)
+                        Text("كلمتا المرور غير متطابقتين", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && !authorizing && newPassword.length in 12..256 &&
+                    newPassword.isNotBlank() && newPassword == confirmPassword, onClick = {
+                    val secret = newPassword.toCharArray()
+                    clearNewPassword()
+                    if (target == "local") {
+                        pendingLocalPassword?.fill('\u0000')
+                        pendingLocalPassword = secret
+                        try {
+                            val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
+                            createProtectedLocal.launch("Najim_${stamp}_protected.njbak")
+                        } catch (_: Exception) {
+                            pendingLocalPassword?.fill('\u0000')
+                            pendingLocalPassword = null
+                            issue = "تعذر فتح نافذة حفظ النسخة المحمية"
+                        }
+                    } else uploadManual(secret)
+                }) { Text("متابعة") }
+            },
+            dismissButton = { TextButton(onClick = ::clearNewPassword) { Text("إلغاء") } }
+        )
+    }
+
     val feedback = issue ?: notice
     if (backupDialogRoute(legacyRequired, preview != null, feedback != null, busy, authorizing) == BackupDialogRoute.LEGACY) {
         AlertDialog(
             onDismissRequest = { if (!busy) clearPending() },
-            title = { Text("نسخة قديمة مشفرة", fontWeight = FontWeight.Bold) },
+            title = { Text(if (protectedRestore) "نسخة محمية بكلمة مرور" else "نسخة قديمة مشفرة", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("لم يتوفر مفتاح صالح محفوظ على هذا الجهاز. أدخل العبارة الأصلية لهذه النسخة القديمة فقط. النسخ الجديدة لا تحتاج إليها.")
+                    Text(if (protectedRestore) "أدخل كلمة مرور هذه النسخة المحمية. لا تستخدم كلمة دخول التطبيق." else "لم يتوفر مفتاح صالح محفوظ على هذا الجهاز. أدخل العبارة الأصلية لهذه النسخة القديمة فقط.")
                     OutlinedTextField(
                         value = legacyInput,
                         onValueChange = { legacyInput = it.take(256) },
                         enabled = !busy,
                         singleLine = true,
-                        label = { Text("العبارة الأصلية للنسخة القديمة") },
+                        label = { Text(if (protectedRestore) "كلمة مرور النسخة" else "العبارة الأصلية للنسخة القديمة") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -606,7 +715,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 TextButton(enabled = !busy && legacyInput.isNotEmpty(), onClick = {
                     val entered = legacyInput.toCharArray()
                     legacyInput = ""
-                    task("فتح النسخة القديمة") {
+                    task("فتح النسخة المشفرة") {
                         try {
                             val inspected = local.inspectBackup(requireNotNull(pendingUri), entered)
                             legacyKey = entered.copyOf()
@@ -660,7 +769,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                             } finally { secret?.fill('\u0000') }
                             restartNeeded = result.restartRequired
                             clearPending()
-                            notice = "تم استرداد البيانات بنجاح وحفظ نسخة إنقاذ مشفرة. أغلق التطبيق وافتحه مجددًا، ثم صدّر نسخة جديدة دون عبارة."
+                            notice = "تم استرداد البيانات بنجاح وحفظ نسخة إنقاذ مشفرة. أغلق التطبيق وافتحه مجددًا، ثم صدّر نسخة جديدة حسب اختيارك."
                         }
                     }
                 ) { Text("تأكيد الاستعادة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }

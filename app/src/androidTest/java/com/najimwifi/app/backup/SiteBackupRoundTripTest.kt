@@ -15,8 +15,9 @@ import com.najimwifi.app.data.repository.ManualBalanceRepository
 import com.najimwifi.app.data.repository.SiteHistoryRepository
 import com.najimwifi.app.data.repository.SalesSummaryRepository
 import com.najimwifi.app.data.settings.SettingsStore
-import com.najimwifi.app.data.settings.NajimSettings
 import com.najimwifi.app.data.settings.PortableSettingsCodec
+import com.najimwifi.app.data.settings.PackageOrder
+import com.najimwifi.app.data.settings.PackageSortKey
 import com.najimwifi.app.domain.service.DebtAlertOptions
 import kotlinx.coroutines.flow.first
 import com.najimwifi.app.domain.contract.DeliveryRequest
@@ -64,11 +65,26 @@ class SiteBackupRoundTripTest {
             // Old portable preferences must not reactivate retired financial alerts.
             val store = SettingsStore(app)
             val previousAlerts = DebtAlertOptions(debtEnabled = true, settlementDelayEnabled = true, systemNotificationsEnabled = true)
-            val oldPreferences = PortableSettingsCodec.encode(NajimSettings(businessHeader = "اختبار", alerts = previousAlerts))
+            val order = PackageOrder(PackageSortKey.CARD_COUNT, false)
+            store.setPackageOrder(order)
+            // Actual V1 bytes: old backups must leave destination order untouched.
+            val oldPreferences = java.io.ByteArrayOutputStream().also { out ->
+                java.io.DataOutputStream(out).use { data ->
+                    data.writeInt(1)
+                    data.writeUTF("اختبار")
+                    data.writeBoolean(previousAlerts.debtEnabled)
+                    data.writeLong(previousAlerts.minimumDebtMinor)
+                    data.writeBoolean(previousAlerts.settlementDelayEnabled)
+                    data.writeInt(previousAlerts.overdueAfterDays)
+                    data.writeBoolean(previousAlerts.systemNotificationsEnabled)
+                }
+            }.toByteArray()
             store.restorePortable(oldPreferences)
             assertEquals("اختبار", store.settings.first().businessHeader)
             assertEquals(DebtAlertOptions(), store.settings.first().alerts)
             assertEquals(DebtAlertOptions(), PortableSettingsCodec.decode(store.portableSnapshot()).alerts)
+            assertEquals(order, store.settings.first().packageOrder)
+            assertEquals(order, PortableSettingsCodec.decode(store.portableSnapshot()).packageOrder)
             val db = NajimDatabase.create(app)
             opened = db
             val customer = CustomerEntity("site-test", "موقع اختبار", "تريم", createdAtEpochMillis = 1)
@@ -174,56 +190,7 @@ class SiteBackupRoundTripTest {
             reporting.reset(null, true)
             assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
 
-            // New public workflow: no phrase, no typed confirmation. Preserve the
-            // legacy regression above, then exercise the new path on the same fresh database.
-            val portable = File.createTempFile("site_portable_", ".njbak", app.cacheDir)
-            val damaged = File.createTempFile("site_damaged_", ".njbak", app.cacheDir)
-            try {
-                val portableUri = Uri.fromFile(portable)
-                val portableExport = manager.createBackup(portableUri)
-                assertEquals("NJWPORT1", portable.inputStream().use {
-                    val bytes = ByteArray(8)
-                    java.io.DataInputStream(it).readFully(bytes)
-                    String(bytes, Charsets.US_ASCII)
-                })
-                assertEquals(BackupKind.PORTABLE, LegacyBackupAccess.detect(app, portableUri))
-                val portablePreview = manager.inspectBackup(portableUri)
-                assertEquals(portableExport, portablePreview)
-                assertTrue(runCatching { manager.inspectBackup(uri) }.isFailure)
-                add(first, 2, "portable-later-delivery")
-                assertEquals(14L, dao.currentBalance(id, first.id))
-                assertTrue(runCatching {
-                    manager.restoreBackup(portableUri, portablePreview, confirmed = false)
-                }.isFailure)
-                portable.copyTo(damaged, overwrite = true)
-                java.io.RandomAccessFile(damaged, "rw").use {
-                    it.seek(it.length() - 1)
-                    val byte = it.read()
-                    it.seek(it.length() - 1)
-                    it.write(byte xor 1)
-                }
-                assertTrue(runCatching {
-                    manager.restoreBackup(Uri.fromFile(damaged), portablePreview, confirmed = true)
-                }.isFailure)
-                assertEquals(14L, dao.currentBalance(id, first.id))
-                val portableOutcome = manager.restoreBackup(portableUri, portablePreview, confirmed = true)
-                assertEquals(portablePreview.manifest.backupId, portableOutcome.restoredBackupId)
-                assertEquals(12L, dao.currentBalance(id, first.id))
-                assertEquals(4L, dao.currentBalance(id, second.id))
-                assertEquals(1440L, db.financialDao().currentDebt(id))
-                assertEquals(savedRows, dao.readSiteHistory(id))
-                assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
-                assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL, respectReset = false).first().soldCards)
-                assertEquals("NJR3", File(portableOutcome.encryptedRescuePath).inputStream().use {
-                    val bytes = ByteArray(4)
-                    java.io.DataInputStream(it).readFully(bytes)
-                    String(bytes, Charsets.US_ASCII)
-                })
-                assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
-            } finally {
-                portable.delete()
-                damaged.delete()
-            }
+            verifyPortableRoundTrip(app, db, manager, store, order, phrase, uri, id, first, second, savedRows)
 
             // Reopen the actual database to prove persistence, not just cached UI values.
             db.close()
@@ -259,5 +226,121 @@ class SiteBackupRoundTripTest {
             rescueDir.deleteRecursively()
             SettingsStore(app).restorePortable(initialSettings)
         }
+    }
+
+    // Separate non-inline suspend stages keep each generated JVM method below its code-size limit.
+    // All stages use the same guarded emulator database, same manager and same original test entry.
+    private suspend fun verifyPortableRoundTrip(
+        app: Context, db: NajimDatabase, manager: LocalBackupManager, store: SettingsStore,
+        order: PackageOrder, phrase: CharArray, uri: Uri, id: String,
+        first: PackageEntity, second: PackageEntity, savedRows: List<SiteHistoryRow>
+    ) {
+        val dao = db.cardMovementDao()
+        val reporting = SalesSummaryRepository(db)
+    // New public workflow: no phrase, no typed confirmation. Preserve the
+    // legacy regression above, then exercise the new path on the same fresh database.
+    val portable = File.createTempFile("site_portable_", ".njbak", app.cacheDir)
+    val damaged = File.createTempFile("site_damaged_", ".njbak", app.cacheDir)
+    try {
+        val portableUri = Uri.fromFile(portable)
+        val portableExport = manager.createBackup(portableUri)
+        assertEquals("NJWPORT1", portable.inputStream().use {
+            val bytes = ByteArray(8)
+            java.io.DataInputStream(it).readFully(bytes)
+            String(bytes, Charsets.US_ASCII)
+        })
+        assertEquals(BackupKind.PORTABLE, LegacyBackupAccess.detect(app, portableUri))
+        val portablePreview = manager.inspectBackup(portableUri)
+        assertEquals(portableExport, portablePreview)
+        assertTrue(runCatching { manager.inspectBackup(uri) }.isFailure)
+        store.setPackageOrder(PackageOrder(PackageSortKey.NAME, true))
+        deliverAfterBackup(db, id, first, 2, "portable-later-delivery")
+        assertEquals(14L, dao.currentBalance(id, first.id))
+        assertTrue(runCatching {
+            manager.restoreBackup(portableUri, portablePreview, confirmed = false)
+        }.isFailure)
+        portable.copyTo(damaged, overwrite = true)
+        java.io.RandomAccessFile(damaged, "rw").use {
+            it.seek(it.length() - 1)
+            val byte = it.read()
+            it.seek(it.length() - 1)
+            it.write(byte xor 1)
+        }
+        assertTrue(runCatching {
+            manager.restoreBackup(Uri.fromFile(damaged), portablePreview, confirmed = true)
+        }.isFailure)
+        assertEquals(14L, dao.currentBalance(id, first.id))
+        val portableOutcome = manager.restoreBackup(portableUri, portablePreview, confirmed = true)
+        assertEquals(portablePreview.manifest.backupId, portableOutcome.restoredBackupId)
+        assertEquals(order, store.settings.first().packageOrder)
+        assertEquals(12L, dao.currentBalance(id, first.id))
+        assertEquals(4L, dao.currentBalance(id, second.id))
+        assertEquals(1440L, db.financialDao().currentDebt(id))
+        assertEquals(savedRows, dao.readSiteHistory(id))
+        assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
+        assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL, respectReset = false).first().soldCards)
+        assertEquals("NJR3", File(portableOutcome.encryptedRescuePath).inputStream().use {
+            val bytes = ByteArray(4)
+            java.io.DataInputStream(it).readFully(bytes)
+            String(bytes, Charsets.US_ASCII)
+        })
+        assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
+
+        verifyProtectedRoundTrip(app, db, manager, store, order, phrase, id, first, portable, damaged)
+    } finally {
+        portable.delete()
+        damaged.delete()
+    }
+    }
+
+    private suspend fun verifyProtectedRoundTrip(
+        app: Context, db: NajimDatabase, manager: LocalBackupManager, store: SettingsStore,
+        order: PackageOrder, phrase: CharArray, id: String, first: PackageEntity,
+        portable: File, damaged: File
+    ) {
+        val dao = db.cardMovementDao()
+        val reporting = SalesSummaryRepository(db)
+        val portableUri = Uri.fromFile(portable)
+        // Production protected manual path, using the existing ledger and restore test.
+        val secret = phrase.copyOf()
+        try {
+            val protectedExport = manager.createProtectedBackup(portableUri, secret)
+            assertEquals(BackupKind.PROTECTED, LegacyBackupAccess.detect(app, portableUri))
+            assertTrue(runCatching { manager.inspectBackup(portableUri) }.isFailure)
+            val protectedPreview = manager.inspectBackup(portableUri, secret)
+            assertEquals(protectedExport, protectedPreview)
+            deliverAfterBackup(db, id, first, 3, "protected-later-delivery")
+            store.setPackageOrder(PackageOrder(PackageSortKey.ADDED_DATE, true))
+            val wrong = "incorrect backup password".toCharArray()
+            try {
+                assertTrue(runCatching {
+                    manager.restoreLegacyBackup(portableUri, wrong, protectedPreview, confirmed = true)
+                }.isFailure)
+            } finally { wrong.fill('\u0000') }
+            portable.copyTo(damaged, overwrite = true)
+            java.io.RandomAccessFile(damaged, "rw").use {
+                it.seek(it.length() - 1)
+                val byte = it.read()
+                it.seek(it.length() - 1)
+                it.write(byte xor 1)
+            }
+            assertTrue(runCatching {
+                manager.restoreLegacyBackup(Uri.fromFile(damaged), secret, protectedPreview, confirmed = true)
+            }.isFailure)
+            assertEquals(15L, dao.currentBalance(id, first.id))
+            assertEquals(PackageOrder(PackageSortKey.ADDED_DATE, true), store.settings.first().packageOrder)
+            val restoredProtected = manager.restoreLegacyBackup(portableUri, secret, protectedPreview, confirmed = true)
+            assertEquals(protectedPreview.manifest.backupId, restoredProtected.restoredBackupId)
+            assertEquals(12L, dao.currentBalance(id, first.id))
+            assertEquals(order, store.settings.first().packageOrder)
+            assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
+            assertEquals(5L, reporting.observeReports(id, SalesDateRange.ALL, java.time.LocalDate.now(reportingZone)).first().sold)
+        } finally { secret.fill('\u0000') }
+    }
+
+    private suspend fun deliverAfterBackup(db: NajimDatabase, id: String, pkg: PackageEntity, amount: Long, operation: String) {
+        val snapshot = PackageSnapshot(pkg.name, pkg.nominalValueMinor, pkg.generalSettlementPriceMinor, pkg.colorArgb)
+        AccountingRepositoryImpl(db).deliver(DeliveryRequest(operation, id, pkg.id, amount,
+            db.cardMovementDao().currentBalance(id, pkg.id), snapshot, true))
     }
 }

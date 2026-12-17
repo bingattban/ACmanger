@@ -33,7 +33,8 @@ assert 'scheduler.scheduledAccount() != accountName' in worker
 assert 'workDataOf(ACCOUNT_KEY to accountName)' in scheduler
 assert 'remove(ACCOUNT_KEY)' in scheduler
 assert 'BackupRetentionPolicy.isConsentForAccount(cleanupConsentAccount, account)' in ui
-assert 'if (selectedAccount == account && cleanupAllowedFor(account))' in ui
+# Manual cleanup additionally requires an unprotected export; never relax account consent.
+assert 'if (password == null && selectedAccount == account && cleanupAllowedFor(account))' in ui
 assert 'if (!enabled) {\n            cleanupConsentAccount = null' in ui
 assert 'if (selectedAccount != accountName) {\n                cleanupConsentAccount = null\n                scheduler.revokeCleanupConsent()' in ui
 assert 'scheduledAccount() != null && prefs.getBoolean("cleanup_approved", false)' in scheduler

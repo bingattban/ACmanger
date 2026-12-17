@@ -67,9 +67,13 @@ class SettingsStore(context: Context) {
 
     /** One atomic DataStore edit. OS notification permission is device-specific. */
     suspend fun restorePortable(raw: ByteArray) {
-        val portable = PortableSettingsCodec.decode(raw)
+        val (portable, hasPackageOrder) = PortableSettingsCodec.decodeVersioned(raw)
         store.edit {
             it[Keys.HEADER] = portable.businessHeader
+            if (hasPackageOrder) {
+                it[Keys.PACKAGE_SORT] = portable.packageOrder.key.name
+                it[Keys.PACKAGE_ASCENDING] = portable.packageOrder.ascending
+            }
             it[Keys.ALERT_DEBT] = false
             it[Keys.ALERT_MINIMUM] = DebtAlertOptions().minimumDebtMinor
             it[Keys.ALERT_DELAY] = false
@@ -111,7 +115,7 @@ class SettingsStore(context: Context) {
  * The format has no filesystem paths and does not deserialize arbitrary objects.
  */
 object PortableSettingsCodec {
-    private const val VERSION = 1
+    private const val VERSION = 2
     private const val LIMIT = 16 * 1024
 
     fun encode(value: NajimSettings): ByteArray {
@@ -125,17 +129,22 @@ object PortableSettingsCodec {
             bytes.writeBoolean(value.alerts.settlementDelayEnabled)
             bytes.writeInt(value.alerts.overdueAfterDays)
             bytes.writeBoolean(value.alerts.systemNotificationsEnabled)
+            bytes.writeUTF(value.packageOrder.key.name)
+            bytes.writeByte(if (value.packageOrder.ascending) 1 else 0)
         }
         return out.toByteArray().also {
             require(it.size in 1..LIMIT) { "حجم التفضيلات المحمولة غير صالح" }
         }
     }
 
-    fun decode(raw: ByteArray): NajimSettings {
+    fun decode(raw: ByteArray): NajimSettings = decodeVersioned(raw).first
+
+    internal fun decodeVersioned(raw: ByteArray): Pair<NajimSettings, Boolean> {
         require(raw.size in 1..LIMIT) { "حجم إعدادات النسخة الاحتياطية غير صالح" }
         val input = java.io.DataInputStream(java.io.ByteArrayInputStream(raw))
-        require(input.readInt() == VERSION) { "إصدار إعدادات النسخة غير مدعوم" }
-        val value = NajimSettings(
+        val version = input.readInt()
+        require(version == 1 || version == VERSION) { "إصدار إعدادات النسخة غير مدعوم" }
+        val base = NajimSettings(
             businessHeader = input.readUTF(),
             alerts = DebtAlertOptions(
                 debtEnabled = input.readBoolean(),
@@ -145,9 +154,15 @@ object PortableSettingsCodec {
                 systemNotificationsEnabled = input.readBoolean()
             )
         )
+        val value = if (version == VERSION) {
+            val key = PackageSortKey.valueOf(input.readUTF())
+            val direction = input.readUnsignedByte()
+            require(direction == 0 || direction == 1) { "اتجاه ترتيب الباقات غير صالح" }
+            base.copy(packageOrder = PackageOrder(key, direction == 1))
+        } else base
         require(input.read() == -1) { "بيانات إعدادات إضافية غير متوقعة" }
         validate(value)
-        return value
+        return value to (version == VERSION)
     }
 
     private fun validate(value: NajimSettings) {

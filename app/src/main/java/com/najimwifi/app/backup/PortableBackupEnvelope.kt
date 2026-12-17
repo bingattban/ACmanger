@@ -48,6 +48,8 @@ internal object PortableBackupEnvelope {
         require(magic.contentEquals(MAGIC)) {
             if (String(magic, Charsets.US_ASCII) == "NJWBAK01")
                 "هذه نسخة قديمة مشفرة غير متوافقة مع الاستعادة المباشرة. صدّر نسخة جديدة من الجهاز الأصلي بعد تحديث التطبيق."
+            else if (String(magic, Charsets.US_ASCII) == "NJWBAK02")
+                "هذه نسخة محمية؛ أدخل كلمة مرور النسخة."
             else "صيغة النسخة غير مدعومة"
         }
         val size = data.readLong()
