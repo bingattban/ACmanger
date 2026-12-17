@@ -107,7 +107,7 @@ class SiteWorkflowIntegrationTest {
             val raw = f.db.openHelper.writableDatabase
             for (table in listOf("settlement_groups", "card_movements", "financial_entries")) {
                 raw.execSQL("UPDATE $table SET committedAtEpochMillis = ? WHERE operationId = ?",
-                    arrayOf(timestamp, operation))
+                    arrayOf<Any?>(timestamp, operation))
             }
         }
         time("summary-sale-a", timeA)
