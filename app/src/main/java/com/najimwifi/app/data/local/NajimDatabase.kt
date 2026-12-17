@@ -16,6 +16,7 @@ import com.najimwifi.app.data.local.dao.FinancialDao
 import com.najimwifi.app.data.local.dao.HistoryPurgeDao
 import com.najimwifi.app.data.local.dao.PackageDao
 import com.najimwifi.app.data.local.dao.SettlementDao
+import com.najimwifi.app.data.local.dao.SalesSummaryDao
 import com.najimwifi.app.data.local.entity.ArchiveBatchEntity
 import com.najimwifi.app.data.local.entity.ArchiveMembershipEntity
 import com.najimwifi.app.data.local.entity.AuditEventEntity
@@ -62,6 +63,8 @@ abstract class NajimDatabase : RoomDatabase() {
     abstract fun cardMovementDao(): CardMovementDao
 
     abstract fun settlementDao(): SettlementDao
+
+    abstract fun salesSummaryDao(): SalesSummaryDao
 
     abstract fun financialDao(): FinancialDao
 

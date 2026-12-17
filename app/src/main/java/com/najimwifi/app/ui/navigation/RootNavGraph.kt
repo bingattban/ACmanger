@@ -62,12 +62,15 @@ import com.najimwifi.app.ui.management.ManagementViewModel
 import com.najimwifi.app.ui.security.LoginScreen
 import com.najimwifi.app.ui.security.SecurityViewModel
 import com.najimwifi.app.ui.settings.SettingsScreen
+import com.najimwifi.app.ui.sales.SalesSummaryRoute
+import com.najimwifi.app.data.repository.SalesSummaryRepository
 import com.najimwifi.app.ui.welcome.WelcomeScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val SALES_SUMMARY_ROUTE = "home/sales-summary"
 private const val HOME_CUSTOMER_ROUTE = "home/customer/{customerId}"
 private const val HOME_SITE_HISTORY_ROUTE = "home/customer/{customerId}/history"
 
@@ -291,6 +294,7 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
                 HomeScreen(
                     viewModel = homeViewModel,
                     managementViewModel = managementViewModel,
+                    onOpenSales = { navController.navigate(SALES_SUMMARY_ROUTE) { launchSingleTop = true } },
                     onOpenSettings = {
                         pendingTabFrame = RootDestination.SETTINGS.route to SystemClock.elapsedRealtime()
                         navController.navigate(RootDestination.SETTINGS.route) { launchSingleTop = true }
@@ -302,6 +306,11 @@ fun RootNavGraph(settings: NajimSettings, settingsStore: SettingsStore, modifier
                         }
                     }
                 )
+            }
+
+            composable(SALES_SUMMARY_ROUTE) {
+                val repository = remember(container) { SalesSummaryRepository(container.database) }
+                SalesSummaryRoute(repository, onBack = { navController.popBackStack() })
             }
 
             composable(RootDestination.SETTINGS.route) {

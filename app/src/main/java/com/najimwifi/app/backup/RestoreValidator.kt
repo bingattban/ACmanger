@@ -201,6 +201,20 @@ class RestoreValidator {
                 (SELECT 1 FROM settlement_lines l WHERE l.id = m.recordId))
             LIMIT 1
         """)
+        // Reporting reset marks share the existing append-only audit storage.
+        // Old backups have no marks; a mark must never refer to another dataset's sale.
+        ensure("مرجع تصفير ملخص المبيعات غير صالح", """
+            SELECT a.id FROM audit_events a
+            LEFT JOIN settlement_groups g ON g.id = a.subjectId
+            WHERE (a.action = 'SALES_SUMMARY_BASELINE'
+                   OR a.id LIKE 'sales-summary-baseline:v1:%')
+              AND (a.action != 'SALES_SUMMARY_BASELINE'
+                   OR a.id != 'sales-summary-baseline:v1:' || a.subjectId
+                   OR g.id IS NULL OR a.operationId != g.operationId
+                   OR a.outcome != 'COMMITTED' OR a.description != 'reporting-only-v1'
+                   OR a.actorId IS NOT NULL OR a.correctionOfId IS NOT NULL)
+            LIMIT 1
+        """)
         ensure("عدد سجلات دفعة الأرشيف غير مطابق", """
             SELECT b.id FROM archive_batches b
             LEFT JOIN archive_memberships m ON m.archiveBatchId = b.id
