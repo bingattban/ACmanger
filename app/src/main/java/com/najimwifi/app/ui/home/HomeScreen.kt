@@ -31,6 +31,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.najimwifi.app.ui.settings.LocalPackageCounts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -68,6 +70,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsState()
+    val packageCounts = remember(state.packages) { state.packages.associate { it.pkg.id to it.quantity } }
+    val orderedPackages = rememberOrderedBalances(state.packages, packageCounts)
     val search = rememberSaveable { mutableStateOf("") }
     var catalogAction by remember { mutableStateOf<CatalogAction?>(null) }
     val notice by managementViewModel.notices.collectAsState()
@@ -149,7 +153,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    AdaptivePackageGrid(state.packages) { item ->
+                    AdaptivePackageGrid(orderedPackages) { item ->
                         PackageBalanceCard(
                             packageName = item.pkg.name,
                             displayValue = formatGroupedNumber(item.quantity.toLong()),
@@ -286,11 +290,13 @@ fun HomeScreen(
         }
         item(key = "bottom", contentType = "spacer") { Spacer(Modifier.padding(bottom = 8.dp)) }
     }
-    HomeCatalogDialogs(
-        viewModel = managementViewModel,
-        action = catalogAction,
-        onClose = { catalogAction = null }
-    )
+    CompositionLocalProvider(LocalPackageCounts provides packageCounts) {
+        HomeCatalogDialogs(
+            viewModel = managementViewModel,
+            action = catalogAction,
+            onClose = { catalogAction = null }
+        )
+    }
     notice?.let { message ->
         Surface(
             modifier = Modifier.align(Alignment.TopCenter).padding(12.dp),

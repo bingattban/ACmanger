@@ -190,6 +190,12 @@ fun SettingsScreen(
         }
         }
 
+        item(key = "package_order") {
+            PackageOrderingSection(settings.packageOrder) { order ->
+                scope.launch { settingsStore.setPackageOrder(order) }
+            }
+        }
+
         item(key = "section_1") {
             StitchPanel {
                 Row(

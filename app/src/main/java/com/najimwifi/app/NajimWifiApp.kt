@@ -23,6 +23,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.najimwifi.app.data.settings.AppearanceMode
 import com.najimwifi.app.data.settings.SettingsStore
 import com.najimwifi.app.ui.navigation.RootNavGraph
+import com.najimwifi.app.ui.settings.LocalPackageOrder
 import com.najimwifi.app.ui.theme.NajimWifiTheme
 
 @Composable
@@ -52,7 +53,11 @@ fun NajimWifiApp() {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 // Wait for preferences to load: no onboarding flash or duplicate datastore collectors.
                 AppSafeContent {
-                    preferences?.let { RootNavGraph(settings = it, settingsStore = settingsStore) }
+                    preferences?.let {
+                        CompositionLocalProvider(LocalPackageOrder provides it.packageOrder) {
+                            RootNavGraph(settings = it, settingsStore = settingsStore)
+                        }
+                    }
                 }
             }
         }
