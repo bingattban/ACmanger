@@ -8,6 +8,7 @@ import com.najimwifi.app.data.repository.SiteHistoryRepository
 import com.najimwifi.app.domain.contract.DeliveryRequest
 import com.najimwifi.app.domain.contract.SettlementCountInput
 import com.najimwifi.app.domain.contract.SettlementRequest
+import com.najimwifi.app.domain.contract.SettlementReversalRequest
 import com.najimwifi.app.domain.model.*
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -22,6 +23,50 @@ class SiteWorkflowIntegrationTest {
     private lateinit var f: AccountingTestFixture
     @Before fun setup() = runBlocking { f = AccountingTestFixture(); f.seed() }
     @After fun teardown() = f.close()
+
+    @Test fun equalTimestampPhysicalCountBlocksEarlierSettlementReversal() = runBlocking {
+        val customerId = f.customer.id
+        val packageId = f.p200.id
+        f.deliver(f.p200, 10, "same-time-delivery")
+        f.repo.settle(SettlementRequest("same-time-first-count", customerId,
+            SettlementMode.ONE, packageId,
+            listOf(SettlementCountInput(packageId, 10, 8, f.snapshot(f.p200))),
+            0, 0, confirmed = true))
+
+        val settlements = f.db.settlementDao()
+        val source = requireNotNull(settlements.findGroupByOperation("same-time-first-count"))
+        val line = settlements.findLines(source.id).single()
+        assertFalse(settlements.hasLaterPhysicalCount(customerId, packageId,
+            source.committedAtEpochMillis, source.id))
+
+        // Reproduce a second committed physical count at the very same millisecond.
+        // Its ID sorts before the first UUID, even though it was inserted afterwards.
+        val laterId = "!same-time-second-group"
+        assertTrue(laterId < source.id)
+        settlements.insertGroup(source.copy(
+            id = laterId, operationId = "same-time-second-count",
+            previousDebtMinor = source.endingDebtMinor, totalAmountDueMinor = 0,
+            singlePaymentMinor = 0, endingDebtMinor = source.endingDebtMinor,
+            paymentEntryId = null))
+        settlements.insertLines(listOf(line.copy(
+            id = "same-time-second-line", settlementGroupId = laterId,
+            stockBefore = line.stockRemaining, stockRemaining = line.stockRemaining,
+            soldQuantity = 0, amountDueMinor = 0)))
+
+        val historyBefore = f.db.cardMovementDao().readSiteHistory(customerId)
+        assertTrue(settlements.hasLaterPhysicalCount(customerId, packageId,
+            source.committedAtEpochMillis, source.id))
+        val reversal = runCatching {
+            f.repo.reverseSettlement(SettlementReversalRequest(
+                "same-time-reversal", source.id, "اختبار حماية المحاسبة", "test-owner", true))
+        }
+        assertTrue(reversal.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(8L, f.cards(f.p200))
+        assertEquals(source.endingDebtMinor, f.debt())
+        assertEquals(historyBefore, f.db.cardMovementDao().readSiteHistory(customerId))
+        assertTrue(f.db.cardMovementDao().findByOperation("same-time-reversal").isEmpty())
+        assertTrue(f.db.financialDao().findByOperation("same-time-reversal").isEmpty())
+    }
 
     @Test fun adjustmentSettlementScopedDeletionAndClearRemainConsistent() = runBlocking {
         val id = f.customer.id
