@@ -121,6 +121,16 @@ class SiteWorkflowIntegrationTest {
         assertEquals(before, read(range = SalesDateRange.inclusive(dayA, dayB)))
         assertTrue(runCatching { SalesDateRange.inclusive(dayB, dayA) }.isFailure)
 
+        // Use this same ledger fixture for the historical reports (not another ledger).
+        val jan = SalesPeriod.MONTH.range(dayA)
+        suspend fun januaryReport() = reporting.observeReports(null, jan, dayB).first()
+        val canonicalJanuary = januaryReport()
+        assertEquals(7L, canonicalJanuary.sold)
+        assertEquals(1800L, canonicalJanuary.accountedMinor)
+        assertEquals(2L, canonicalJanuary.operations)
+        assertEquals(23L, canonicalJanuary.currentCards)
+        assertEquals(5L, canonicalJanuary.packages.first().quantity)
+        assertEquals(f.initial.id, canonicalJanuary.leastSelling?.stableId)
         val archived = dao.readSiteHistory(a)
         SiteHistoryRepository(f.db).remove(a, SiteHistoryRemoval(null, emptySet(), archived.map { it.historyKey() }.toSet()))
         assertEquals(before, read())
@@ -130,6 +140,7 @@ class SiteWorkflowIntegrationTest {
         assertEquals(before.copy(soldCards = 3, accountedMinor = 540), read())
         assertEquals(SalesSummaryTotals(12, 0, 0, 1), read(a))
         assertEquals(before, read(reset = false))
+        assertEquals(canonicalJanuary, januaryReport())
 
         // A genuinely new committed operation can share the old wall-clock timestamp.
         // Its stable group ID must not be excluded by the earlier reset.
@@ -150,7 +161,53 @@ class SiteWorkflowIntegrationTest {
         // A sale after the global reset contributes independently of the inactive customer's earlier history.
         f.db.customerDao().update(b.copy(isActive = true))
         settleOne(b.id, f.p200, 7, 6, "summary-new-sale-b")
+        val march = java.time.LocalDate.of(2025, 3, 1)
+        time("summary-new-sale-b", SalesDateRange.inclusive(march, march).startInclusive)
         assertEquals(SalesSummaryTotals(21, 1, 180, 2), read())
+
+        // The local midnight boundary puts the final sale into March (February UTC).
+        // A package created after the selected period is not eligible for the least-selling view.
+        f.db.packageDao().insert(f.initial.copy(id = "future-package", name = "باقة لاحقة",
+            normalizedName = "future-package", nominalValueMinor = 901, colorArgb = 0x778899,
+            createdAtEpochMillis = SalesDateRange.inclusive(march.plusMonths(1), march.plusMonths(1)).startInclusive,
+            updatedAtEpochMillis = SalesDateRange.inclusive(march.plusMonths(1), march.plusMonths(1)).startInclusive))
+        val range = SalesDateRange.inclusive(dayA, march)
+        val reportDay = march.plusDays(9)
+        val report = reporting.observeReports(null, range, reportDay).first()
+        assertEquals(listOf(8L, 0L, 1L), report.chartMonths.map { it.sold })
+        assertEquals(listOf(1980L, 0L, 180L), report.months.map { it.amount })
+        assertEquals(listOf(3L, 0L, 1L), report.months.map { it.operations })
+        assertEquals(listOf("2025-01", "2025-02", "2025-03"), report.months.map { it.month.toString() })
+        assertTrue(report.months.first().partial && report.months.last().partial && report.months.last().current)
+        assertEquals(dayA, report.months.first().firstDate)
+        assertEquals(march, report.months.last().lastDate)
+        assertEquals(9L, report.sold)
+        assertEquals(2160L, report.accountedMinor)
+        assertEquals(4L, report.operations)
+        assertEquals(21L, report.currentCards)
+        assertEquals(listOf(7L, 2L, 0L), report.packages.map { it.quantity })
+        assertEquals(f.p200.id, report.packages.first().stableId)
+        assertEquals(f.initial.id, report.leastSelling?.stableId)
+        assertTrue(kotlin.math.abs(requireNotNull(report.share(report.packages.first())) - 700.0 / 9.0) < 0.0001)
+        assertEquals(listOf(5L, 4L), report.customers.map { it.quantity })
+        assertEquals(listOf(1440L, 720L), report.customers.map { it.accountedMinor })
+        val individual = reporting.observeReports(a, range, reportDay).first()
+        assertEquals(listOf(a), individual.customers.map { it.stableId })
+        assertEquals(5L, individual.sold)
+        assertEquals(2L, individual.operations)
+        assertEquals(11L, individual.currentCards)
+        assertEquals(listOf(5L, 0L, 0L), individual.months.map { it.sold })
+        val empty = reporting.observeReports(null, SalesPeriod.MONTH.range(march.minusMonths(1)), reportDay).first()
+        assertEquals(0L, empty.sold)
+        assertEquals(0L, empty.operations)
+        assertEquals(21L, empty.currentCards)
+        assertEquals(null, empty.share(empty.packages.first()))
+        val all = reporting.observeReports(null, SalesDateRange.ALL, reportDay).first()
+        assertEquals(7, all.chartMonths.size)
+        assertEquals("2024-09", all.chartMonths.first().month.toString())
+        assertEquals("2025-03", all.chartMonths.last().month.toString())
+        assertEquals(report.sold, all.sold)
+        assertEquals(report.accountedMinor, all.accountedMinor)
         val raw = f.db.openHelper.readableDatabase
         RestoreValidator().verifyLedgerQueries { sql -> raw.query(sql).use { it.moveToFirst() } }
     }
