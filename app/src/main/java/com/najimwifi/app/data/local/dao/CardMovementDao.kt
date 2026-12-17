@@ -48,33 +48,6 @@ private const val SITE_HISTORY_QUERY = """
     WHERE isArchived = :archived AND (:archived = 1 OR isReversed = 0)
     ORDER BY occurredAt DESC, operation, rowId DESC
 """
-        SELECT m.id AS rowId, m.packageId AS packageId,
-            m.committedAtEpochMillis AS occurredAt, 'DELIVERY' AS operation,
-            m.quantity AS quantity, NULL AS remaining, NULL AS amountDueMinor
-        FROM card_movements m
-        WHERE m.customerId = :customerId AND m.kind = 'DELIVERY'
-          AND NOT EXISTS (SELECT 1 FROM card_movements r WHERE r.reversesMovementId = m.id)
-          AND NOT EXISTS (SELECT 1 FROM archive_memberships a
-              WHERE a.recordType = 'SITE_HISTORY_DELIVERY' AND a.recordId = m.id)
-        UNION ALL
-        SELECT l.id AS rowId, l.packageId AS packageId,
-            g.committedAtEpochMillis AS occurredAt, 'SETTLEMENT' AS operation,
-            l.soldQuantity AS quantity, l.stockRemaining AS remaining,
-            l.amountDueMinor AS amountDueMinor
-        FROM settlement_lines l JOIN settlement_groups g ON g.id = l.settlementGroupId
-        WHERE g.customerId = :customerId
-          AND NOT EXISTS (SELECT 1 FROM archive_memberships a
-              WHERE a.recordType = 'SITE_HISTORY_SETTLEMENT' AND a.recordId = l.id)
-          AND NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.action = 'CORRECTION'
-              AND a.outcome = 'COMMITTED' AND a.correctionOfId = g.id)
-          AND NOT EXISTS (SELECT 1 FROM card_movements s JOIN card_movements r
-              ON r.reversesMovementId = s.id WHERE s.operationId = g.operationId
-              AND s.kind = 'SETTLEMENT_SALE')
-          AND NOT EXISTS (SELECT 1 FROM financial_entries f JOIN financial_entries r
-              ON r.reversesEntryId = f.id WHERE f.settlementGroupId = g.id
-              AND f.kind = 'SETTLEMENT_RECEIVABLE')
-        ORDER BY occurredAt DESC, operation, rowId DESC
-"""
 
 /** A single aggregated query replaces one observer per card package. */
 data class PackageConsignmentRow(

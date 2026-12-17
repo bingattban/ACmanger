@@ -22,13 +22,13 @@ require(details, [
 assert details.count('initialPackageId = chosen.pkg.id') == 2
 assert 'bottomBar' not in details and 'NavigationBar(' not in details
 require(history, [
-    'ZoneId.of("Asia/Aden")', 'it.packageId == packageId',
+    'ZoneId.of("Asia/Aden")', 'filter::matches',
     'siteHistoryTotals(visible)', 'visible.count { it.packageId == entry.pkg.id }',
     'مجموع الكروت المعطاة', 'عدد الكروت المباعة', 'المبلغ المكتسب',
     '"اليوم والتاريخ", "نوع العملية", "عدد الكروت", "الكروت المتبقية", "المبلغ المستحق"',
     'Checkbox(', 'selectedRows = visible.filter { it.siteDay() in selectedDays }',
-    'SiteHistoryRemoval(null, emptySet(), visible.map { it.historyKey() }.toSet())',
-    'SiteHistoryRemoval(id, selectedDays, selectedRows.map { it.historyKey() }.toSet())',
+    'SiteHistoryRemoval(null, emptySet(), visible.map { it.historyKey() }.toSet(), filter)',
+    'SiteHistoryRemoval(id, selectedDays, selectedRows.map { it.historyKey() }.toSet(), filter)',
     'viewModel.removeSiteHistory(customerId, request)', 'pending = null',
     'لن تتغير الأرصدة الحالية أو القيود المالية الأصلية',
     'Text("إلغاء")', 'else "تأكيد"',
