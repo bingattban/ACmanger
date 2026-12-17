@@ -19,7 +19,8 @@ data class NajimSettings(
     val businessHeader: String = "",
     val appearance: AppearanceMode = AppearanceMode.SYSTEM,
     val onboardingFinished: Boolean = false,
-    val alerts: DebtAlertOptions = DebtAlertOptions()
+    val alerts: DebtAlertOptions = DebtAlertOptions(),
+    val packageOrder: PackageOrder = PackageOrder()
 )
 
 private val Context.najimSettingsDataStore by preferencesDataStore(name = "najim_settings")
@@ -31,6 +32,8 @@ class SettingsStore(context: Context) {
         val HEADER = stringPreferencesKey("business_header_v1")
         val APPEARANCE = stringPreferencesKey("appearance_mode_v1")
         val ONBOARDING = booleanPreferencesKey("onboarding_finished_v1")
+        val PACKAGE_SORT = stringPreferencesKey("package_sort_v1")
+        val PACKAGE_ASCENDING = booleanPreferencesKey("package_sort_ascending_v1")
         val ALERT_DEBT = booleanPreferencesKey("alert_debt_enabled_v1")
         val ALERT_MINIMUM = longPreferencesKey("alert_minimum_debt_minor_v1")
         val ALERT_DELAY = booleanPreferencesKey("alert_settlement_delay_enabled_v1")
@@ -44,6 +47,10 @@ class SettingsStore(context: Context) {
             appearance = AppearanceMode.entries.firstOrNull { it.name == prefs[Keys.APPEARANCE] }
                 ?: AppearanceMode.SYSTEM,
             onboardingFinished = prefs[Keys.ONBOARDING] ?: false,
+            packageOrder = PackageOrder(
+                PackageSortKey.entries.firstOrNull { it.name == prefs[Keys.PACKAGE_SORT] } ?: PackageSortKey.VALUE,
+                prefs[Keys.PACKAGE_ASCENDING] ?: true
+            ),
             alerts = DebtAlertOptions(
                 debtEnabled = prefs[Keys.ALERT_DEBT] ?: false,
                 minimumDebtMinor = (prefs[Keys.ALERT_MINIMUM] ?: 10_000L).coerceAtLeast(1L),
@@ -69,6 +76,13 @@ class SettingsStore(context: Context) {
             it[Keys.ALERT_DAYS] = DebtAlertOptions().overdueAfterDays
             // Retired alerts must never be re-enabled by a historical backup.
             it[Keys.ALERT_SYSTEM] = false
+        }
+    }
+
+    suspend fun setPackageOrder(order: PackageOrder) {
+        store.edit {
+            it[Keys.PACKAGE_SORT] = order.key.name
+            it[Keys.PACKAGE_ASCENDING] = order.ascending
         }
     }
 
