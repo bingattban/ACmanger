@@ -234,6 +234,7 @@ class SiteBackupRoundTripTest {
             assertEquals(0L, SalesSummaryRepository(restored).observeTotals(id, SalesDateRange.ALL).first().soldCards)
             assertEquals(5L, SalesSummaryRepository(restored).observeTotals(id, SalesDateRange.ALL, respectReset = false).first().soldCards)
             assertEquals(savedRows, restoredDao.readSiteHistory(id))
+            assertEquals(hide, restoredDao.readSiteHistory(id, archived = true))
             assertEquals(12L, restoredDao.currentBalance(id, first.id))
             assertEquals(4L, restoredDao.currentBalance(id, second.id))
             assertEquals(1440L, restored.financialDao().currentDebt(id))

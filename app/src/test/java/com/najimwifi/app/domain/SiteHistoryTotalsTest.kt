@@ -2,6 +2,9 @@ package com.najimwifi.app.domain
 
 import com.najimwifi.app.domain.model.SiteHistoryRow
 import com.najimwifi.app.domain.model.SiteHistoryTotals
+import com.najimwifi.app.domain.model.SiteHistoryCsv
+import java.io.StringWriter
+import java.time.Instant
 import com.najimwifi.app.domain.model.siteHistoryTotals
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -23,6 +26,16 @@ class SiteHistoryTotalsTest {
 
     @Test fun removingRowsFromDisplayRecalculatesCounters() {
         assertEquals(SiteHistoryTotals(150, 10, 5000), siteHistoryTotals(rows.filterNot { it.rowId == "s1" }))
+    }
+
+    @Test fun historyCsvPreservesArabicQuotedTextAndNeutralizesFormula() {
+        val writer = StringWriter()
+        val row = SiteHistoryRow("manual", "p", Instant.parse("2026-12-06T21:00:00Z").toEpochMilli(),
+            "MANUAL_DECREASE", -2, null, null, packageName = "  =1+1", customerName = "محل \"أ\", تريم")
+        SiteHistoryCsv.write(writer, listOf(row))
+        val csv = writer.toString()
+        assertEquals("\uFEFF\"العميل\",\"الباقة\",\"نوع العملية\",\"التاريخ والوقت\",\"عدد الكروت\",\"الكروت المتبقية\",\"المبلغ المستحق\"\r\n" +
+            "\"محل \"\"أ\"\", تريم\",\"'  =1+1\",\"تعديل الرصيد: نقصان\",\"2026-12-07 00:00:00\",-2,,\r\n", csv)
     }
 
     @Test(expected = ArithmeticException::class)
