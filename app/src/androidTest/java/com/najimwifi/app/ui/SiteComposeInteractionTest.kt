@@ -11,6 +11,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.najimwifi.app.data.AccountingTestFixture
 import com.najimwifi.app.data.repository.CatalogRepositoryImpl
+import com.najimwifi.app.data.repository.SalesSummaryRepository
+import com.najimwifi.app.domain.model.SalesDateRange
+import com.najimwifi.app.ui.home.HomeScreen
+import com.najimwifi.app.ui.management.ManagementViewModel
+import com.najimwifi.app.ui.sales.SalesSummaryRoute
+import kotlinx.coroutines.flow.first
 import com.najimwifi.app.domain.contract.SettlementCountInput
 import com.najimwifi.app.domain.contract.SettlementRequest
 import com.najimwifi.app.domain.model.SettlementMode
@@ -91,6 +97,53 @@ class SiteComposeInteractionTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test fun salesSummaryEntryCustomerSelectionAndConfirmedReset() {
+        val reporting = SalesSummaryRepository(fixture.db)
+        val showing = mutableStateOf(false)
+        lateinit var management: ManagementViewModel
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            management = ManagementViewModel(CatalogRepositoryImpl(fixture.db))
+        }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    NajimWifiTheme {
+                        if (mounted.value) {
+                            if (showing.value) SalesSummaryRoute(reporting, onBack = { showing.value = false })
+                            else HomeScreen(vm, management, onOpenSettings = {}, onOpenCustomer = {},
+                                onOpenSales = { showing.value = true })
+                        }
+                    }
+                }
+            }
+            await(hasContentDescription("ملخص المبيعات"))
+            compose.onNodeWithContentDescription("ملخص المبيعات").performClick()
+            await(hasText("جميع العملاء"))
+            clickText("عدد العملاء")
+            clickText(fixture.customer.name)
+            await(hasText("الكروت لدى العميل"))
+            clickText("تصفير عدادات المبيعات")
+            await(hasText("يشمل التصفير جميع الفترات", substring = true))
+            clickText("إلغاء")
+            assertEquals(2L, runBlocking { reporting.observeTotals(fixture.customer.id, SalesDateRange.ALL).first().soldCards })
+            clickText("تصفير عدادات المبيعات")
+            clickText("تأكيد")
+            compose.waitUntil(timeoutMillis = 15_000) {
+                runBlocking { reporting.observeTotals(fixture.customer.id, SalesDateRange.ALL).first().soldCards == 0L }
+            }
+            assertEquals(14L, runBlocking { reporting.observeTotals(fixture.customer.id, SalesDateRange.ALL).first().currentCards })
+            assertEquals(2L, runBlocking { reporting.observeTotals(null, SalesDateRange.ALL, respectReset = false).first().soldCards })
+            compose.onNodeWithContentDescription("رجوع").performClick()
+            await(hasText(fixture.customer.name))
+            compose.onNodeWithContentDescription("رجوع").performClick()
+            await(hasText("جميع العملاء"))
+            compose.onNodeWithContentDescription("رجوع").performClick()
+            await(hasContentDescription("الإعدادات"))
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { management.viewModelScope.cancel() }
         }
     }
 

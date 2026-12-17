@@ -25,6 +25,7 @@ import com.najimwifi.app.ui.theme.najimCardBorder
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /** Screen-scoped saved selection; a customer never falls back silently to global scope. */

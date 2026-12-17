@@ -5,6 +5,8 @@ import com.najimwifi.app.backup.RestoreValidator
 import com.najimwifi.app.data.local.entity.CustomerEntity
 import com.najimwifi.app.data.repository.ManualBalanceRepository
 import com.najimwifi.app.data.repository.SiteHistoryRepository
+import com.najimwifi.app.data.repository.SalesSummaryRepository
+import kotlinx.coroutines.flow.first
 import com.najimwifi.app.domain.contract.DeliveryRequest
 import com.najimwifi.app.domain.contract.SettlementCountInput
 import com.najimwifi.app.domain.contract.SettlementRequest
@@ -66,6 +68,91 @@ class SiteWorkflowIntegrationTest {
         assertEquals(historyBefore, f.db.cardMovementDao().readSiteHistory(customerId))
         assertTrue(f.db.cardMovementDao().findByOperation("same-time-reversal").isEmpty())
         assertTrue(f.db.financialDao().findByOperation("same-time-reversal").isEmpty())
+    }
+
+    @Test fun salesSummaryPeriodsResetsAndCanonicalLedgerStayIndependent() = runBlocking {
+        val a = f.customer.id
+        val b = CustomerEntity("sales-customer-b", "محل ب", "تريم", createdAtEpochMillis = 1)
+        f.db.customerDao().insert(b)
+        val reporting = SalesSummaryRepository(f.db)
+        val dao = f.db.cardMovementDao()
+        suspend fun read(id: String? = null, range: SalesDateRange = SalesDateRange.ALL, reset: Boolean = true) =
+            reporting.observeTotals(id, range, reset).first()
+        suspend fun settleOne(id: String, pkg: com.najimwifi.app.data.local.entity.PackageEntity,
+                              before: Long, remaining: Long, operation: String) =
+            f.repo.settle(SettlementRequest(operation, id, SettlementMode.ONE, pkg.id,
+                listOf(SettlementCountInput(pkg.id, before, remaining, f.snapshot(pkg))),
+                f.db.financialDao().currentDebt(id), 0, confirmed = true))
+        f.deliver(f.p200, 10, "summary-delivery-a1")
+        f.deliver(f.p500, 6, "summary-delivery-a2")
+        f.repo.settle(SettlementRequest("summary-sale-a", a, SettlementMode.ALL, null,
+            listOf(SettlementCountInput(f.p200.id, 10, 8, f.snapshot(f.p200)),
+                SettlementCountInput(f.p500.id, 6, 4, f.snapshot(f.p500))),
+            0, 0, confirmed = true))
+        f.repo.deliver(DeliveryRequest("summary-delivery-b1", b.id, f.p200.id, 10, 0, f.snapshot(f.p200), true))
+        settleOne(b.id, f.p200, 10, 7, "summary-sale-b")
+        f.repo.deliver(DeliveryRequest("summary-delivery-b2", b.id, f.p500.id, 4, 0, f.snapshot(f.p500), true))
+        settleOne(b.id, f.p500, 4, 3, "summary-reversed")
+        val reversed = requireNotNull(f.db.settlementDao().findGroupByOperation("summary-reversed"))
+        f.repo.reverseSettlement(SettlementReversalRequest("summary-reversal", reversed.id,
+            "اختبار ملخص المبيعات", "test-owner", true))
+        f.db.customerDao().update(b.copy(isActive = false))
+
+        // Make two historical days deterministic without changing production clocks.
+        val dayA = java.time.LocalDate.of(2025, 1, 5)
+        val dayB = dayA.plusDays(1)
+        val timeA = SalesDateRange.inclusive(dayA, dayA).startInclusive
+        val timeB = SalesDateRange.inclusive(dayB, dayB).startInclusive
+        fun time(operation: String, timestamp: Long) {
+            val raw = f.db.openHelper.writableDatabase
+            for (table in listOf("settlement_groups", "card_movements", "financial_entries")) {
+                raw.execSQL("UPDATE $table SET committedAtEpochMillis = ? WHERE operationId = ?",
+                    arrayOf(timestamp, operation))
+            }
+        }
+        time("summary-sale-a", timeA)
+        time("summary-sale-b", timeB)
+        val before = read()
+        assertEquals(SalesSummaryTotals(23, 7, 1800, 2), before)
+        assertEquals(SalesSummaryTotals(12, 4, 1260, 1), read(a))
+        assertEquals(SalesSummaryTotals(11, 3, 540, 1), read(b.id))
+        assertEquals(before.copy(soldCards = 4, accountedMinor = 1260), read(range = SalesDateRange.inclusive(dayA, dayA)))
+        assertEquals(before.copy(soldCards = 3, accountedMinor = 540), read(range = SalesPeriod.WEEK.range(dayB)))
+        assertEquals(before, read(range = SalesDateRange.inclusive(dayA, dayB)))
+        assertTrue(runCatching { SalesDateRange.inclusive(dayB, dayA) }.isFailure)
+
+        val archived = dao.readSiteHistory(a)
+        SiteHistoryRepository(f.db).remove(a, SiteHistoryRemoval(null, emptySet(), archived.map { it.historyKey() }.toSet()))
+        assertEquals(before, read())
+        assertTrue(runCatching { reporting.reset(a, false) }.isFailure)
+        assertEquals(before, read())
+        reporting.reset(a, true)
+        assertEquals(before.copy(soldCards = 3, accountedMinor = 540), read())
+        assertEquals(SalesSummaryTotals(12, 0, 0, 1), read(a))
+        assertEquals(before, read(reset = false))
+
+        // A genuinely new committed operation can share the old wall-clock timestamp.
+        // Its stable group ID must not be excluded by the earlier reset.
+        settleOne(a, f.p200, 8, 7, "summary-new-sale-a")
+        time("summary-new-sale-a", timeA)
+        assertEquals(SalesSummaryTotals(22, 4, 720, 2), read())
+        assertEquals(SalesSummaryTotals(11, 1, 180, 1), read(a))
+        assertEquals(SalesSummaryTotals(22, 1, 180, 2), read(range = SalesDateRange.inclusive(dayA, dayA)))
+        val historical = read(reset = false)
+        assertEquals(SalesSummaryTotals(22, 8, 1980, 2), historical)
+        reporting.reset(null, true)
+        assertEquals(SalesSummaryTotals(22, 0, 0, 2), read())
+        assertEquals(historical, read(reset = false))
+        assertEquals(7L, f.cards(f.p200))
+        assertEquals(1440L, f.debt())
+        assertEquals(1L, siteHistoryTotals(dao.readSiteHistory(a)).sold)
+        assertEquals(0L, read(b.id).soldCards)
+        // A sale after the global reset contributes independently of the inactive customer's earlier history.
+        f.db.customerDao().update(b.copy(isActive = true))
+        settleOne(b.id, f.p200, 7, 6, "summary-new-sale-b")
+        assertEquals(SalesSummaryTotals(21, 1, 180, 2), read())
+        val raw = f.db.openHelper.readableDatabase
+        RestoreValidator().verifyLedgerQueries { sql -> raw.query(sql).use { it.moveToFirst() } }
     }
 
     @Test fun adjustmentSettlementScopedDeletionAndClearRemainConsistent() = runBlocking {
