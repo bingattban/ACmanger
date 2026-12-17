@@ -15,6 +15,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.domain.model.SiteHistoryRow
 import com.najimwifi.app.domain.model.SiteHistoryTotals
@@ -42,6 +44,9 @@ private val historyDate = DateTimeFormatter.ofPattern("EEEE yyyy/MM/dd HH:mm", L
 fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -> Unit) {
     val detailsFlow = remember(viewModel, customerId) { viewModel.observeCustomerDetails(customerId) }
     val details by detailsFlow.collectAsState()
+    val homeState by viewModel.state.collectAsState()
+    val packageCounts = remember(homeState.packages) { homeState.packages.associate { it.pkg.id to it.quantity } }
+    val orderedPackages = rememberOrderedBalances(details.packages, packageCounts)
     var rows by remember(customerId) { mutableStateOf<List<SiteHistoryRow>?>(null) }
     var failure by remember(customerId) { mutableStateOf<String?>(null) }
     var packageId by rememberSaveable(customerId) { mutableStateOf<String?>(null) }
@@ -139,7 +144,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                     }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, if (visible.isNotEmpty() && !busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("تصفية السجل") }
                 }
                 if (details.packages.isNotEmpty()) item(key = "history-package-grid") {
-                    AdaptivePackageGrid(details.packages) { entry ->
+                    AdaptivePackageGrid(orderedPackages) { entry ->
                         val count = visible.count { it.packageId == entry.pkg.id }
                         PackageBalanceCard(
                             packageName = entry.pkg.name, displayValue = formatGroupedNumber(count.toLong()),
@@ -191,21 +196,21 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
 }
 
 @Composable
-private fun HistoryCounters(totals: SiteHistoryTotals) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+internal fun HistoryCounters(totals: SiteHistoryTotals) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(
             "مجموع الكروت المعطاة" to totals.delivered,
             "عدد الكروت المباعة" to totals.sold,
             "المبلغ المكتسب" to totals.earnedMinor
         ).forEachIndexed { index, (label, value) ->
             val highlighted = index == 2
-            Surface(Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+            Surface(Modifier.weight(1f).fillMaxHeight().testTag("history-counter-$index"), shape = RoundedCornerShape(14.dp),
                 color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 border = najimCardBorder()) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
                     val foreground = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = foreground)
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = foreground, textAlign = TextAlign.Center)
                     Text(formatGroupedNumber(value), style = MaterialTheme.typography.titleMedium.tabularNumbers(), fontWeight = FontWeight.Bold, color = foreground)
                 }
             }
