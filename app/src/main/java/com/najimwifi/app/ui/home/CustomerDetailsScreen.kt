@@ -53,6 +53,9 @@ fun CustomerDetailsScreen(
 ) {
     val detailsFlow = remember(viewModel, customerId) { viewModel.observeCustomerDetails(customerId) }
     val state by detailsFlow.collectAsState()
+    val homeState by viewModel.state.collectAsState()
+    val packageCounts = remember(homeState.packages) { homeState.packages.associate { it.pkg.id to it.quantity } }
+    val orderedPackages = rememberOrderedBalances(state.packages, packageCounts)
     val posting by viewModel.postingState.collectAsState()
     val action = remember(customerId) { mutableStateOf<SimpleAction?>(null) }
     val chosenPackageId = remember(customerId) { mutableStateOf<String?>(null) }
@@ -165,7 +168,7 @@ fun CustomerDetailsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    AdaptivePackageGrid(state.packages) { row ->
+                    AdaptivePackageGrid(orderedPackages) { row ->
                         PackageBalanceCard(
                             packageName = row.pkg.name,
                             displayValue = formatGroupedNumber(row.quantity),
@@ -261,7 +264,7 @@ fun CustomerDetailsScreen(
                 customerId = customer.id,
                 customerName = customer.name,
                 customerLocation = customer.location,
-                packages = state.packages,
+                packages = orderedPackages,
                 initialPackageId = chosen.pkg.id,
                 busy = posting.busy,
                 error = posting.error,
@@ -274,7 +277,7 @@ fun CustomerDetailsScreen(
                 customerId = customer.id,
                 customerName = customer.name,
                 customerLocation = customer.location,
-                packages = state.packages,
+                packages = orderedPackages,
                 initialPackageId = chosen.pkg.id,
                 ledgerSnapshotMinor = state.ledgerSnapshotMinor,
                 busy = posting.busy,
