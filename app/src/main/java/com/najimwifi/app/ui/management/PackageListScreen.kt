@@ -33,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.najimwifi.app.domain.model.Package
+import com.najimwifi.app.data.settings.sortPackages
+import com.najimwifi.app.ui.settings.LocalPackageOrder
+import com.najimwifi.app.ui.settings.LocalPackageCounts
 import com.najimwifi.app.ui.home.PackageBalanceCard
 import com.najimwifi.app.ui.theme.StitchEmptyState
 import com.najimwifi.app.ui.theme.StitchPageHeader
@@ -51,8 +54,10 @@ fun PackageListScreen(
 ) {
     var search by remember { mutableStateOf("") }
     val query = search.trim().lowercase(Locale.ROOT)
-    val ordered = remember(packages) {
-        packages.sortedWith(compareBy<Package> { !it.isActive }.thenBy { it.nominalValueMinor })
+    val order = LocalPackageOrder.current
+    val counts = LocalPackageCounts.current
+    val ordered = remember(packages, order, counts) {
+        sortPackages(packages, order, counts) { it }
     }
     val visible = remember(ordered, query) {
         if (query.isEmpty()) ordered else ordered.filter {
