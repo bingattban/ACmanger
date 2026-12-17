@@ -37,15 +37,14 @@ interface SettlementDao {
         operationId: String
     ): SettlementGroupEntity?
 
-    /** Later physical counts depend on the earlier settlement and must be undone first. */
+    /** Later or time-ambiguous physical counts block reversal. UUIDs do not encode commit order. */
     @Query("""
         SELECT EXISTS(
             SELECT 1 FROM settlement_lines AS l
             INNER JOIN settlement_groups AS g ON g.id = l.settlementGroupId
             WHERE g.customerId = :customerId AND l.packageId = :packageId
               AND g.id != :sourceGroupId
-              AND (g.committedAtEpochMillis > :sourceAt OR
-                   (g.committedAtEpochMillis = :sourceAt AND g.id > :sourceGroupId))
+              AND g.committedAtEpochMillis >= :sourceAt
         )
     """)
     suspend fun hasLaterPhysicalCount(
