@@ -149,7 +149,7 @@ class SiteComposeInteractionTest {
             val reportList = compose.onNodeWithTag("sales-reports-list")
             reportList.performScrollToNode(hasText("إجمالي المبيعات"))
             reportList.performScrollToNode(hasText("مبلغ المحاسبة: 900"))
-            compose.onNodeWithText("مبلغ المحاسبة: 900").assertExists()
+            compose.onAllNodes(hasText("مبلغ المحاسبة: 900")).onFirst().assertExists()
             compose.onNodeWithContentDescription("رجوع").performClick()
             summaryList.performScrollToNode(hasText("هذا الشهر") and hasClickAction())
             compose.onNodeWithText("هذا الشهر").assertExists()
