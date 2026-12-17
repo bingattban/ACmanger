@@ -18,10 +18,12 @@ required = {
 required_ui_methods = {
     "siteActionsAndHistoryRemovalThroughRealCompose",
     "deliverySingleAndAllSettlementThroughRealCompose",
+    "salesSummaryEntryCustomerSelectionAndConfirmedReset",
 }
 required_acceptance_methods = {
     "com.najimwifi.app.data.SiteWorkflowIntegrationTest": {
         "equalTimestampPhysicalCountBlocksEarlierSettlementReversal",
+        "salesSummaryPeriodsResetsAndCanonicalLedgerStayIndependent",
     },
     "com.najimwifi.app.ui.BackupFeedbackInteractionTest": {
         "driveStatusDistinguishesConsentFromVerifiedAccess",

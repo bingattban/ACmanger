@@ -13,6 +13,7 @@ import com.najimwifi.app.data.local.entity.PackageEntity
 import com.najimwifi.app.data.repository.AccountingRepositoryImpl
 import com.najimwifi.app.data.repository.ManualBalanceRepository
 import com.najimwifi.app.data.repository.SiteHistoryRepository
+import com.najimwifi.app.data.repository.SalesSummaryRepository
 import com.najimwifi.app.data.settings.SettingsStore
 import com.najimwifi.app.data.settings.NajimSettings
 import com.najimwifi.app.data.settings.PortableSettingsCodec
@@ -105,6 +106,9 @@ class SiteBackupRoundTripTest {
 
             val manager = LocalBackupManager(app, db)
             val uri = Uri.fromFile(backupFile)
+            // Observe once before the first backup, as the production screens do.
+            val reporting = SalesSummaryRepository(db)
+            assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
             val exported = manager.createBackup(uri, phrase.copyOf())
             assertEquals("NJWBAK01", backupFile.inputStream().use {
                 val bytes = ByteArray(8)
@@ -136,6 +140,12 @@ class SiteBackupRoundTripTest {
             } finally { recovered.fill('\u0000') }
             assertEquals(exported, preview)
 
+            // The first backup has finished; a fresh subscription and a reset must
+            // still work on the same actual encrypted Room instance.
+            assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
+            reporting.reset(id, true)
+            assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
+
             // Make subsequent changes that must disappear when restoring this snapshot.
             add(first, 4, "backup-later-delivery")
             manual.adjust(ManualBalanceRequest("backup-later-minus", id, second.id, 4, snap(second), 0, 1, true))
@@ -158,6 +168,11 @@ class SiteBackupRoundTripTest {
             assertTrue(outcome.restartRequired)
             assertTrue(File(outcome.encryptedRescuePath).isFile)
             assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
+
+            // Restoring a pre-feature/no-baseline dataset must not retain the destination reset.
+            assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
+            reporting.reset(null, true)
+            assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
 
             // New public workflow: no phrase, no typed confirmation. Preserve the
             // legacy regression above, then exercise the new path on the same fresh database.
@@ -197,6 +212,8 @@ class SiteBackupRoundTripTest {
                 assertEquals(4L, dao.currentBalance(id, second.id))
                 assertEquals(1440L, db.financialDao().currentDebt(id))
                 assertEquals(savedRows, dao.readSiteHistory(id))
+                assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
+                assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL, respectReset = false).first().soldCards)
                 assertEquals("NJR3", File(portableOutcome.encryptedRescuePath).inputStream().use {
                     val bytes = ByteArray(4)
                     java.io.DataInputStream(it).readFully(bytes)
@@ -214,6 +231,8 @@ class SiteBackupRoundTripTest {
             val restored = NajimDatabase.create(app)
             opened = restored
             val restoredDao = restored.cardMovementDao()
+            assertEquals(0L, SalesSummaryRepository(restored).observeTotals(id, SalesDateRange.ALL).first().soldCards)
+            assertEquals(5L, SalesSummaryRepository(restored).observeTotals(id, SalesDateRange.ALL, respectReset = false).first().soldCards)
             assertEquals(savedRows, restoredDao.readSiteHistory(id))
             assertEquals(12L, restoredDao.currentBalance(id, first.id))
             assertEquals(4L, restoredDao.currentBalance(id, second.id))

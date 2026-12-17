@@ -33,7 +33,8 @@ enum class AuditAction {
     BACKUP,
     RESTORE,
     SECURITY_CHANGE,
-    STOCK_MOVEMENT
+    STOCK_MOVEMENT,
+    SALES_SUMMARY_BASELINE
 }
 
 enum class AuditOutcome { COMMITTED, REJECTED }

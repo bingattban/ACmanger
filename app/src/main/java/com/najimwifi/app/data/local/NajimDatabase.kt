@@ -2,6 +2,7 @@ package com.najimwifi.app.data.local
 
 import android.content.Context
 import androidx.room.Database
+import androidx.room.ExperimentalRoomApi
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
@@ -16,6 +17,7 @@ import com.najimwifi.app.data.local.dao.FinancialDao
 import com.najimwifi.app.data.local.dao.HistoryPurgeDao
 import com.najimwifi.app.data.local.dao.PackageDao
 import com.najimwifi.app.data.local.dao.SettlementDao
+import com.najimwifi.app.data.local.dao.SalesSummaryDao
 import com.najimwifi.app.data.local.entity.ArchiveBatchEntity
 import com.najimwifi.app.data.local.entity.ArchiveMembershipEntity
 import com.najimwifi.app.data.local.entity.AuditEventEntity
@@ -63,6 +65,8 @@ abstract class NajimDatabase : RoomDatabase() {
 
     abstract fun settlementDao(): SettlementDao
 
+    abstract fun salesSummaryDao(): SalesSummaryDao
+
     abstract fun financialDao(): FinancialDao
 
     abstract fun auditDao(): AuditDao
@@ -76,6 +80,7 @@ abstract class NajimDatabase : RoomDatabase() {
     companion object {
         private const val DATABASE_NAME = "najim_wifi.db"
 
+        @OptIn(ExperimentalRoomApi::class)
         fun create(context: Context): NajimDatabase {
             val appContext = context.applicationContext
             LegacyEncryptionCutover.assertNoScheduledCutover(appContext)
@@ -90,6 +95,11 @@ abstract class NajimDatabase : RoomDatabase() {
             // a separately tested, backup-first migration and recovery path.
             encryption.openHelperFactoryOrNull()?.let { factory ->
                 builder.openHelperFactory(factory)
+                // SQLCipher may replace connections when attaching/detaching backup files.
+                // Room's default TEMP invalidation table can disappear with a connection.
+                // Let Room own a persistent internal tracker instead, so Flow queries keep
+                // working across backup/restore. It is not a business table or schema migration.
+                builder.setInMemoryTrackingMode(false)
             }
             return builder.build()
         }

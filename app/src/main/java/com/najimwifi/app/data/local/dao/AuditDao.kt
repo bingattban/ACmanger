@@ -6,7 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.najimwifi.app.data.local.entity.AuditEventEntity
 
-/** Retained for schema compatibility and reading historical audit records if present in backups. */
+/** Historical audit records and namespaced, reporting-only baseline marks share portable storage. */
 @Dao
 interface AuditDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)

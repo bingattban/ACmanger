@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +68,8 @@ fun HomeScreen(
     managementViewModel: ManagementViewModel,
     onOpenSettings: () -> Unit,
     onOpenCustomer: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSales: (() -> Unit)? = null
 ) {
     val state by viewModel.state.collectAsState()
     val packageCounts = remember(state.packages) { state.packages.associate { it.pkg.id to it.quantity } }
@@ -113,13 +115,20 @@ fun HomeScreen(
                     Text("مبيعات شهر $month", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = najimCardBorder()
-                ) {
-                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onOpenSales != null) {
+                        Surface(shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface, border = najimCardBorder()) {
+                            IconButton(onClick = onOpenSales, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.AttachMoney, contentDescription = "ملخص المبيعات")
+                            }
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface, border = najimCardBorder()) {
+                        IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات")
+                        }
                     }
                 }
             }

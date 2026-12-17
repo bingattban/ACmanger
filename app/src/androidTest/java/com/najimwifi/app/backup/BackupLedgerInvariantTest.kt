@@ -13,7 +13,8 @@ class BackupLedgerInvariantTest {
         execSQL("CREATE TABLE financial_entries (id TEXT, customerId TEXT, kind TEXT, amountMinor INTEGER, settlementGroupId TEXT, reversesEntryId TEXT)")
         execSQL("CREATE TABLE card_movements (id TEXT, customerId TEXT, packageId TEXT, kind TEXT, effect TEXT, quantity INTEGER, settlementLineId TEXT, reversesMovementId TEXT)")
         execSQL("CREATE TABLE central_stock_movements (id TEXT, packageId TEXT, effect TEXT, quantity INTEGER)")
-        execSQL("CREATE TABLE settlement_groups (id TEXT, customerId TEXT, previousDebtMinor INTEGER, totalAmountDueMinor INTEGER, singlePaymentMinor INTEGER, endingDebtMinor INTEGER, paymentEntryId TEXT)")
+        execSQL("CREATE TABLE settlement_groups (id TEXT, customerId TEXT, previousDebtMinor INTEGER, totalAmountDueMinor INTEGER, singlePaymentMinor INTEGER, endingDebtMinor INTEGER, paymentEntryId TEXT, operationId TEXT)")
+        execSQL("CREATE TABLE audit_events (id TEXT PRIMARY KEY, operationId TEXT, action TEXT, outcome TEXT, subjectId TEXT, description TEXT, actorId TEXT, correctionOfId TEXT)")
         execSQL("CREATE TABLE settlement_lines (id TEXT, settlementGroupId TEXT, packageId TEXT, stockBefore INTEGER, stockRemaining INTEGER, soldQuantity INTEGER, amountDueMinor INTEGER, package_generalSettlementPriceMinor INTEGER)")
         execSQL("CREATE TABLE archive_batches (id TEXT, recordCount INTEGER)")
         execSQL("CREATE TABLE archive_memberships (recordType TEXT, recordId TEXT, archiveBatchId TEXT)")
@@ -30,7 +31,7 @@ class BackupLedgerInvariantTest {
         db.execSQL("INSERT INTO financial_entries VALUES ('paid','a','COLLECTION',2000,'g',NULL)")
         db.execSQL("INSERT INTO card_movements VALUES ('delivery','a','p','DELIVERY','INCREASE',20,NULL,NULL)")
         db.execSQL("INSERT INTO card_movements VALUES ('sale','a','p','SETTLEMENT_SALE','DECREASE',10,'line',NULL)")
-        db.execSQL("INSERT INTO settlement_groups VALUES ('g','a',0,10000,2000,8000,'paid')")
+        db.execSQL("INSERT INTO settlement_groups VALUES ('g','a',0,10000,2000,8000,'paid','op-g')")
         db.execSQL("INSERT INTO settlement_lines VALUES ('line','g','p',20,10,10,10000,1000)")
         db.execSQL("INSERT INTO central_stock_movements VALUES ('opening','p','INCREASE',50)")
         db.execSQL("INSERT INTO central_stock_movements VALUES ('deliver','p','DECREASE',20)")
@@ -44,6 +45,13 @@ class BackupLedgerInvariantTest {
         fixture().use { db ->
             seed(db)
             verify(db)
+            // The same existing positive fixture now models the reporting-only metadata.
+            db.execSQL("INSERT INTO audit_events VALUES ('sales-summary-baseline:v1:g','op-g','SALES_SUMMARY_BASELINE','COMMITTED','g','reporting-only-v1',NULL,NULL)")
+            verify(db)
+            db.execSQL("UPDATE audit_events SET operationId='wrong-op' WHERE id='sales-summary-baseline:v1:g'")
+            val failure = runCatching { verify(db) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException &&
+                failure.message == "مرجع تصفير ملخص المبيعات غير صالح")
         }
     }
 
