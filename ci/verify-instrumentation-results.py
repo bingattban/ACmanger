@@ -34,6 +34,9 @@ required_visual_methods = {
         "packageCardsKeepDimensionsRtlOrderAndSelectionAcrossModes",
         "appContentReservesChangingSystemInsetsInRtl",
         "packageGridReflowsAndCentersPartialRowsWithoutChangingTileSize",
+        "historyCountersHaveEqualMeasuredWidthAndHeight",
+        "packageOrderDropdownsChangeCriterionAndDirection",
+        "packageOrderPersistsAcrossSettingsStoreInstances",
     },
 }
 seen_visual_methods = {name: set() for name in required_visual_methods}
