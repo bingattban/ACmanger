@@ -39,7 +39,12 @@ class LocalBackupManager(context: Context, private val database: NajimDatabase) 
 
     /** Explicit manual protection; never used by the scheduler or automatic rescue. */
     suspend fun createProtectedBackup(destination: Uri, password: CharArray): BackupPreview =
-        mutex.withLock { exporter.export(destination, password, protectedFormat = true) }
+        mutex.withLock {
+            require(password.size in 12..256 && password.any { !it.isWhitespace() }) {
+                "كلمة مرور النسخة يجب أن تكون بين 12 و256 حرفًا وغير فارغة"
+            }
+            exporter.export(destination, password, protectedFormat = true)
+        }
 
     // Legacy export retained for compatibility regression tests.
     internal suspend fun createBackup(destination: Uri, recoveryPhrase: CharArray): BackupPreview =

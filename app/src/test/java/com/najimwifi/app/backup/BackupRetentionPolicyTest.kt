@@ -48,7 +48,10 @@ class BackupRetentionPolicyTest {
     @Test fun oldAndUnmarkedArchivesAreListedButNeverCleanupCandidates() {
         val previous = listOf(version(1, false), version(2, false), version(8, false))
         val portable = listOf(version(3, true), version(4, true), version(5, true), version(6, true))
-        val mixed = (previous + portable).reversed()
+        val protected = version(9, true).let { it.copy(name = it.name.replace("_portable", "_protected")) }
+        assertTrue(BackupRetentionPolicy.isMarkedProtected(protected.name))
+        assertFalse(BackupRetentionPolicy.isMarkedPortable(protected.name))
+        val mixed = (previous + portable + protected).reversed()
         assertTrue(mixed.all { BackupRetentionPolicy.isBackupName(it.name) })
         assertTrue(previous.none { BackupRetentionPolicy.isMarkedPortable(it.name) })
         assertEquals(listOf(portable[1], portable[0]), BackupRetentionPolicy.cleanupCandidates(mixed, 2))

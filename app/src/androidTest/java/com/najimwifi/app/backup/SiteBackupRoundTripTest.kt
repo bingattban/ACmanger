@@ -17,6 +17,8 @@ import com.najimwifi.app.data.repository.SalesSummaryRepository
 import com.najimwifi.app.data.settings.SettingsStore
 import com.najimwifi.app.data.settings.NajimSettings
 import com.najimwifi.app.data.settings.PortableSettingsCodec
+import com.najimwifi.app.data.settings.PackageOrder
+import com.najimwifi.app.data.settings.PackageSortKey
 import com.najimwifi.app.domain.service.DebtAlertOptions
 import kotlinx.coroutines.flow.first
 import com.najimwifi.app.domain.contract.DeliveryRequest
@@ -64,11 +66,26 @@ class SiteBackupRoundTripTest {
             // Old portable preferences must not reactivate retired financial alerts.
             val store = SettingsStore(app)
             val previousAlerts = DebtAlertOptions(debtEnabled = true, settlementDelayEnabled = true, systemNotificationsEnabled = true)
-            val oldPreferences = PortableSettingsCodec.encode(NajimSettings(businessHeader = "اختبار", alerts = previousAlerts))
+            val order = PackageOrder(PackageSortKey.CARD_COUNT, false)
+            store.setPackageOrder(order)
+            // Actual V1 bytes: old backups must leave destination order untouched.
+            val oldPreferences = java.io.ByteArrayOutputStream().also { out ->
+                java.io.DataOutputStream(out).use { data ->
+                    data.writeInt(1)
+                    data.writeUTF("اختبار")
+                    data.writeBoolean(previousAlerts.debtEnabled)
+                    data.writeLong(previousAlerts.minimumDebtMinor)
+                    data.writeBoolean(previousAlerts.settlementDelayEnabled)
+                    data.writeInt(previousAlerts.overdueAfterDays)
+                    data.writeBoolean(previousAlerts.systemNotificationsEnabled)
+                }
+            }.toByteArray()
             store.restorePortable(oldPreferences)
             assertEquals("اختبار", store.settings.first().businessHeader)
             assertEquals(DebtAlertOptions(), store.settings.first().alerts)
             assertEquals(DebtAlertOptions(), PortableSettingsCodec.decode(store.portableSnapshot()).alerts)
+            assertEquals(order, store.settings.first().packageOrder)
+            assertEquals(order, PortableSettingsCodec.decode(store.portableSnapshot()).packageOrder)
             val db = NajimDatabase.create(app)
             opened = db
             val customer = CustomerEntity("site-test", "موقع اختبار", "تريم", createdAtEpochMillis = 1)
@@ -190,6 +207,7 @@ class SiteBackupRoundTripTest {
                 val portablePreview = manager.inspectBackup(portableUri)
                 assertEquals(portableExport, portablePreview)
                 assertTrue(runCatching { manager.inspectBackup(uri) }.isFailure)
+                store.setPackageOrder(PackageOrder(PackageSortKey.NAME, true))
                 add(first, 2, "portable-later-delivery")
                 assertEquals(14L, dao.currentBalance(id, first.id))
                 assertTrue(runCatching {
@@ -208,6 +226,7 @@ class SiteBackupRoundTripTest {
                 assertEquals(14L, dao.currentBalance(id, first.id))
                 val portableOutcome = manager.restoreBackup(portableUri, portablePreview, confirmed = true)
                 assertEquals(portablePreview.manifest.backupId, portableOutcome.restoredBackupId)
+                assertEquals(order, store.settings.first().packageOrder)
                 assertEquals(12L, dao.currentBalance(id, first.id))
                 assertEquals(4L, dao.currentBalance(id, second.id))
                 assertEquals(1440L, db.financialDao().currentDebt(id))
@@ -220,6 +239,42 @@ class SiteBackupRoundTripTest {
                     String(bytes, Charsets.US_ASCII)
                 })
                 assertEquals(EncryptedDatabaseSupport.Mode.ENCRYPTED, EncryptedDatabaseSupport(app).inspect().mode)
+
+                // Production protected manual path, using the existing ledger and restore test.
+                val secret = phrase.copyOf()
+                try {
+                    val protectedExport = manager.createProtectedBackup(portableUri, secret)
+                    assertEquals(BackupKind.PROTECTED, LegacyBackupAccess.detect(app, portableUri))
+                    assertTrue(runCatching { manager.inspectBackup(portableUri) }.isFailure)
+                    val protectedPreview = manager.inspectBackup(portableUri, secret)
+                    assertEquals(protectedExport, protectedPreview)
+                    add(first, 3, "protected-later-delivery")
+                    store.setPackageOrder(PackageOrder(PackageSortKey.ADDED_DATE, true))
+                    val wrong = "incorrect backup password".toCharArray()
+                    try {
+                        assertTrue(runCatching {
+                            manager.restoreLegacyBackup(portableUri, wrong, protectedPreview, confirmed = true)
+                        }.isFailure)
+                    } finally { wrong.fill('\u0000') }
+                    portable.copyTo(damaged, overwrite = true)
+                    java.io.RandomAccessFile(damaged, "rw").use {
+                        it.seek(it.length() - 1)
+                        val byte = it.read()
+                        it.seek(it.length() - 1)
+                        it.write(byte xor 1)
+                    }
+                    assertTrue(runCatching {
+                        manager.restoreLegacyBackup(Uri.fromFile(damaged), secret, protectedPreview, confirmed = true)
+                    }.isFailure)
+                    assertEquals(15L, dao.currentBalance(id, first.id))
+                    assertEquals(PackageOrder(PackageSortKey.ADDED_DATE, true), store.settings.first().packageOrder)
+                    val restoredProtected = manager.restoreLegacyBackup(portableUri, secret, protectedPreview, confirmed = true)
+                    assertEquals(protectedPreview.manifest.backupId, restoredProtected.restoredBackupId)
+                    assertEquals(12L, dao.currentBalance(id, first.id))
+                    assertEquals(order, store.settings.first().packageOrder)
+                    assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
+                    assertEquals(5L, reporting.observeReports(id, SalesDateRange.ALL, java.time.LocalDate.now(reportingZone)).first().sold)
+                } finally { secret.fill('\u0000') }
             } finally {
                 portable.delete()
                 damaged.delete()
