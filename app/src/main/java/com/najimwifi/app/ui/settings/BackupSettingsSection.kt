@@ -396,8 +396,9 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                         if (password == null) local.createBackup(Uri.fromFile(archive))
                         else local.createProtectedBackup(Uri.fromFile(archive), password)
                         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
-                        val suffix = if (password == null) "portable" else "protected"
-                        val name = "Najim_${stamp}_${UUID.randomUUID().toString().take(8)}_${suffix}.njbak"
+                        val identifier = UUID.randomUUID().toString().take(8)
+                        val name = if (password == null) "Najim_${stamp}_${identifier}_portable.njbak"
+                            else "Najim_${stamp}_${identifier}_protected.njbak"
                         drive.upload(access, archive, name)
                         notice = if (password == null && selectedAccount == account && cleanupAllowedFor(account)) {
                             runCatching { drive.prune(access, retention) }.fold(

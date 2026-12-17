@@ -15,7 +15,6 @@ import com.najimwifi.app.data.repository.ManualBalanceRepository
 import com.najimwifi.app.data.repository.SiteHistoryRepository
 import com.najimwifi.app.data.repository.SalesSummaryRepository
 import com.najimwifi.app.data.settings.SettingsStore
-import com.najimwifi.app.data.settings.NajimSettings
 import com.najimwifi.app.data.settings.PortableSettingsCodec
 import com.najimwifi.app.data.settings.PackageOrder
 import com.najimwifi.app.data.settings.PackageSortKey
