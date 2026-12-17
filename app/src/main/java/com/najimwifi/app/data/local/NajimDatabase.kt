@@ -2,6 +2,7 @@ package com.najimwifi.app.data.local
 
 import android.content.Context
 import androidx.room.Database
+import androidx.room.ExperimentalRoomApi
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
@@ -79,6 +80,7 @@ abstract class NajimDatabase : RoomDatabase() {
     companion object {
         private const val DATABASE_NAME = "najim_wifi.db"
 
+        @OptIn(ExperimentalRoomApi::class)
         fun create(context: Context): NajimDatabase {
             val appContext = context.applicationContext
             LegacyEncryptionCutover.assertNoScheduledCutover(appContext)
@@ -93,6 +95,11 @@ abstract class NajimDatabase : RoomDatabase() {
             // a separately tested, backup-first migration and recovery path.
             encryption.openHelperFactoryOrNull()?.let { factory ->
                 builder.openHelperFactory(factory)
+                // SQLCipher may replace connections when attaching/detaching backup files.
+                // Room's default TEMP invalidation table can disappear with a connection.
+                // Let Room own a persistent internal tracker instead, so Flow queries keep
+                // working across backup/restore. It is not a business table or schema migration.
+                builder.setInMemoryTrackingMode(false)
             }
             return builder.build()
         }

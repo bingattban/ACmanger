@@ -106,6 +106,9 @@ class SiteBackupRoundTripTest {
 
             val manager = LocalBackupManager(app, db)
             val uri = Uri.fromFile(backupFile)
+            // Observe once before the first backup, as the production screens do.
+            val reporting = SalesSummaryRepository(db)
+            assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
             val exported = manager.createBackup(uri, phrase.copyOf())
             assertEquals("NJWBAK01", backupFile.inputStream().use {
                 val bytes = ByteArray(8)
@@ -137,7 +140,8 @@ class SiteBackupRoundTripTest {
             } finally { recovered.fill('\u0000') }
             assertEquals(exported, preview)
 
-            val reporting = SalesSummaryRepository(db)
+            // The first backup has finished; a fresh subscription and a reset must
+            // still work on the same actual encrypted Room instance.
             assertEquals(5L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
             reporting.reset(id, true)
             assertEquals(0L, reporting.observeTotals(id, SalesDateRange.ALL).first().soldCards)
