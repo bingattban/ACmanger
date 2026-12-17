@@ -968,7 +968,7 @@ class AccountingRepositoryImpl(
                 group.customerId, line.packageId,
                 group.committedAtEpochMillis, group.id
             )) {
-                "توجد محاسبة لاحقة لهذه الباقة؛ اعكس أحدث محاسبة أولًا"
+                "توجد محاسبة لاحقة أو بنفس التوقيت لهذه الباقة؛ تعذر إثبات سلامة العكس"
             }
         }
         val saleByLine = sales.associateBy { it.settlementLineId }
