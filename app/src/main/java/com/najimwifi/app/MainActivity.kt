@@ -5,7 +5,7 @@ import android.os.Bundle
 import android.widget.Toast
 import android.os.Handler
 import android.os.Looper
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +29,7 @@ import com.najimwifi.app.ui.icon.LauncherIconSwitcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private sealed interface Startup {
         data object Checking : Startup
         data object Ready : Startup

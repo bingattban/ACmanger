@@ -8,6 +8,7 @@ import com.najimwifi.app.data.repository.SiteHistoryRepository
 import com.najimwifi.app.data.repository.SalesSummaryRepository
 import kotlinx.coroutines.flow.first
 import com.najimwifi.app.domain.contract.DeliveryRequest
+import com.najimwifi.app.domain.contract.QuantityCorrectionRequest
 import com.najimwifi.app.domain.contract.SettlementCountInput
 import com.najimwifi.app.domain.contract.SettlementRequest
 import com.najimwifi.app.domain.contract.SettlementReversalRequest
@@ -55,6 +56,17 @@ class SiteWorkflowIntegrationTest {
             stockBefore = line.stockRemaining, stockRemaining = line.stockRemaining,
             soldQuantity = 0, amountDueMinor = 0)))
 
+        // Enough stock now exists to reverse the original delivery; it must still be blocked
+        // because the posted physical count relied on that delivery.
+        f.deliver(f.p200, 10, "same-time-later-delivery")
+        val originalDelivery = f.db.cardMovementDao().findByOperation("same-time-delivery").single()
+        val blockedDelivery = runCatching {
+            f.repo.reverseQuantity(QuantityCorrectionRequest(
+                operationId = "blocked-delivery-correction", originalMovementId = originalDelivery.id,
+                reason = "test", authorizedBy = "test-owner", confirmed = true))
+        }
+        assertTrue(blockedDelivery.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(f.db.cardMovementDao().findByOperation("blocked-delivery-correction").isEmpty())
         val historyBefore = f.db.cardMovementDao().readSiteHistory(customerId)
         assertTrue(settlements.hasLaterPhysicalCount(customerId, packageId,
             source.committedAtEpochMillis, source.id))
@@ -63,7 +75,7 @@ class SiteWorkflowIntegrationTest {
                 "same-time-reversal", source.id, "اختبار حماية المحاسبة", "test-owner", true))
         }
         assertTrue(reversal.exceptionOrNull() is IllegalArgumentException)
-        assertEquals(8L, f.cards(f.p200))
+        assertEquals(18L, f.cards(f.p200))
         assertEquals(source.endingDebtMinor, f.debt())
         assertEquals(historyBefore, f.db.cardMovementDao().readSiteHistory(customerId))
         assertTrue(f.db.cardMovementDao().findByOperation("same-time-reversal").isEmpty())

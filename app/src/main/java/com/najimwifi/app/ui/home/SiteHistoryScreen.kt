@@ -20,15 +20,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.najimwifi.app.domain.model.SiteHistoryRow
-import com.najimwifi.app.domain.model.SiteHistoryTotals
-import com.najimwifi.app.domain.model.siteHistoryTotals
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -37,9 +36,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import com.najimwifi.app.domain.model.SiteHistoryRemoval
-import com.najimwifi.app.domain.model.historyKey
-import com.najimwifi.app.domain.model.siteDay
 import com.najimwifi.app.ui.theme.najimCardBorder
 import com.najimwifi.app.ui.theme.formatGroupedNumber
 import com.najimwifi.app.ui.theme.tabularNumbers
@@ -47,6 +43,8 @@ import com.najimwifi.app.ui.theme.westernDigits
 
 private val historyDate = DateTimeFormatter.ofPattern("EEEE yyyy/MM/dd HH:mm", Locale.forLanguageTag("ar"))
     .withZone(ZoneId.of("Asia/Aden"))
+
+private data class HistoryProjection(val rows: List<SiteHistoryRow>, val totals: SiteHistoryTotals, val packageCounts: Map<String, Int>)
 
 @Composable
 fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -> Unit) {
@@ -61,19 +59,21 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
     var firstDate by rememberSaveable(customerId) { mutableStateOf(LocalDate.now(reportingZone).toString()) }
     var lastDate by rememberSaveable(customerId) { mutableStateOf(firstDate) }
     var showFilters by remember { mutableStateOf(false) }
-    var rows by remember(customerId, archived) { mutableStateOf<List<SiteHistoryRow>?>(null) }
-    var failure by remember(customerId, archived) { mutableStateOf<String?>(null) }
     var packageId by rememberSaveable(customerId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(viewModel, customerId, archived) {
-        viewModel.observeSiteHistory(customerId, archived).catch {
-            failure = "تعذر قراءة سجل العمليات"
-        }.collect { rows = it; failure = null }
-    }
     val today by produceState(LocalDate.now(reportingZone)) { while (true) { value = LocalDate.now(reportingZone); delay(60_000L) } }
     val period = SalesPeriod.valueOf(periodName)
     val kind = HistoryOperationType.valueOf(typeName)
     val filter = remember(period, kind, packageId, today, firstDate, lastDate) {
         SiteHistoryFilter(period.range(today, LocalDate.parse(firstDate), LocalDate.parse(lastDate)), kind, packageId)
+    }
+    var projection by remember(customerId, archived, filter) { mutableStateOf<HistoryProjection?>(null) }
+    var failure by remember(customerId, archived, filter) { mutableStateOf<String?>(null) }
+    LaunchedEffect(viewModel, customerId, archived, filter) {
+        viewModel.observeSiteHistory(customerId, archived, filter)
+            .map { rows -> HistoryProjection(rows, siteHistoryTotals(rows), rows.groupingBy { it.packageId }.eachCount()) }
+            .flowOn(Dispatchers.Default)
+            .catch { failure = "تعذر قراءة سجل العمليات أو حساب الإجماليات" }
+            .collect { projection = it; failure = null }
     }
     var selectedDays by remember(customerId, archived, filter) { mutableStateOf<Set<LocalDate>>(emptySet()) }
     var pending by remember(customerId) { mutableStateOf<SiteHistoryRemoval?>(null) }
@@ -86,9 +86,10 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
     val back: () -> Unit = { if (!busy) { when { packageId != null -> packageId = null; archived -> archived = false; else -> onBack() } } }
     BackHandler(enabled = busy || packageId != null || archived, onBack = back)
     val selected = details.packages.firstOrNull { it.pkg.id == packageId }
-    val visible = remember(rows, filter) { rows.orEmpty().filter(filter::matches) }
-    val packageOptions = remember(orderedPackages, rows) {
-        (orderedPackages.map { it.pkg.id to it.pkg.name } + rows.orEmpty().map { it.packageId to it.packageName.ifBlank { it.packageId } }).distinctBy { it.first }
+    val visible = projection?.rows.orEmpty()
+    // The catalog includes inactive packages, and Room foreign keys retain referenced packages.
+    val packageOptions = remember(orderedPackages) {
+        orderedPackages.map { it.pkg.id to it.pkg.name }
     }
     val rangeLabel = if (period == SalesPeriod.ALL) period.label else {
         val from = Instant.ofEpochMilli(filter.range.startInclusive).atZone(reportingZone).toLocalDate()
@@ -96,9 +97,11 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
         "${period.label}: $from — $to"
     }
     val scopeLabel = "$rangeLabel · ${kind.label} · ${packageOptions.firstOrNull { it.first == packageId }?.second ?: "جميع الباقات"}"
-    val totals = remember(visible) { runCatching { siteHistoryTotals(visible) }.getOrNull() }
+    val totals = projection?.totals
     val scroll = rememberScrollState()
-    val selectedRows = visible.filter { it.siteDay() in selectedDays }
+    val selectedRows = remember(visible, selectedDays) {
+        if (selectedDays.isEmpty()) emptyList() else visible.filter { it.siteDay() in selectedDays }
+    }
     val context = LocalContext.current
     var exportRows by remember(customerId) { mutableStateOf<List<SiteHistoryRow>?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -175,7 +178,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                 OutlinedButton(enabled = !busy, shape = RoundedCornerShape(10.dp), border = najimCardBorder(), onClick = back) { Text("رجوع") }
             }
         }
-        if (failure != null || details.error != null || totals == null) {
+        if (failure != null || details.error != null) {
             item {
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -184,7 +187,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                         modifier = Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             }
-        } else if (details.loading || rows == null) {
+        } else if (details.loading || totals == null) {
             item { Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() } }
         } else if (details.customer == null) {
             item { Text("الموقع غير موجود") }
@@ -195,7 +198,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                     OutlinedButton(onClick = { showFilters = true }, enabled = !busy, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("الفلاتر") }
                     OutlinedButton(onClick = { archived = !archived; feedback = null }, enabled = !busy, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text(if (archived) "السجل النشط" else "الأرشيف") }
                     OutlinedButton(onClick = {
-                        exportRows = visible.toList()
+                        exportRows = visible
                         busy = true
                         try { export.launch("najim-site-history.csv") }
                         catch (_: Exception) { exportRows = null; busy = false; feedback = "تعذر فتح منتقي الملفات" }
@@ -221,7 +224,7 @@ fun SiteHistoryScreen(viewModel: HomeViewModel, customerId: String, onBack: () -
                 }
                 if (details.packages.isNotEmpty()) item(key = "history-package-grid") {
                     AdaptivePackageGrid(orderedPackages) { entry ->
-                        val count = visible.count { it.packageId == entry.pkg.id }
+                        val count = projection?.packageCounts?.get(entry.pkg.id) ?: 0
                         PackageBalanceCard(
                             packageName = entry.pkg.name, displayValue = formatGroupedNumber(count.toLong()),
                             colorArgb = entry.pkg.colorArgb, caption = "عملية",

@@ -2,6 +2,9 @@ package com.najimwifi.app.security
 
 import android.content.Context
 import android.os.SystemClock
+import java.security.Signature
+import java.util.UUID
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,10 +19,15 @@ data class SessionSnapshot(
     val username: String = "",
     val policy: LockPolicy = LockPolicy.OFF,
     val storageError: String? = null,
-    val ready: Boolean = true
+    val ready: Boolean = true,
+    val biometricEnabled: Boolean = false
 )
 
-class LoginSessionManager(context: Context) {
+class LoginSessionManager internal constructor(context: Context, private val biometrics: BiometricAuthorization) {
+    constructor(context: Context) : this(context, KeystoreBiometricAuthorization())
+
+    @Volatile private var securityEpoch = 0L
+    @Volatile private var foreground = false
     private val store = CredentialStore(context)
     private val mutex = Mutex()
     private var storageError: String? = null
@@ -50,11 +58,14 @@ class LoginSessionManager(context: Context) {
             username = loaded?.username.orEmpty(),
             policy = loaded?.policy ?: LockPolicy.OFF,
             storageError = storageError,
-            ready = true
+            ready = true,
+            biometricEnabled = loaded?.let { it.biometricAlias != null && it.policy.isEnabled } == true
         )
     }
 
     fun onBackground() {
+        foreground = false
+        securityEpoch++
         val policy = current.value.policy
         if (!current.value.configured || !policy.isEnabled) return
         leftAtElapsedRealtime = SystemClock.elapsedRealtime()
@@ -64,6 +75,7 @@ class LoginSessionManager(context: Context) {
     }
 
     fun onForeground() {
+        foreground = true
         val since = leftAtElapsedRealtime ?: return
         leftAtElapsedRealtime = null
         val duration = current.value.policy.timeoutMillis ?: return
@@ -74,6 +86,7 @@ class LoginSessionManager(context: Context) {
     }
 
     fun lockNow() {
+        securityEpoch++
         if (current.value.policy.isEnabled) {
             current.value = current.value.copy(locked = true)
         }
@@ -103,18 +116,20 @@ class LoginSessionManager(context: Context) {
             val verified = checkPassword(record, password, username.trim())
             credential = verified
             leftAtElapsedRealtime = null
-            current.value = SessionSnapshot(true, false, verified.username, verified.policy)
+            current.value = SessionSnapshot(true, false, verified.username, verified.policy, biometricEnabled = verified.biometricAlias != null && verified.policy.isEnabled)
         }
     }
 
-    suspend fun changePolicy(password: String, policy: LockPolicy) = mutex.withLock {
+    suspend fun changePolicy(password: String, policy: LockPolicy): Unit = mutex.withLock {
         withContext(Dispatchers.Default) {
             require(!current.value.locked) { "افتح القفل أولًا" }
             val verified = checkPassword(requiredCredential(), password)
-            val next = verified.copy(policy = policy)
+            val next = verified.copy(policy = policy, biometricAlias = verified.biometricAlias.takeIf { policy.isEnabled })
             store.write(next)
             credential = next
-            current.value = SessionSnapshot(true, false, next.username, policy)
+            current.value = SessionSnapshot(true, false, next.username, policy, biometricEnabled = next.biometricAlias != null)
+            if (!policy.isEnabled) verified.biometricAlias?.let { biometrics.delete(it) }
+            Unit
         }
     }
 
@@ -122,18 +137,70 @@ class LoginSessionManager(context: Context) {
         oldPassword: String,
         username: String,
         newPassword: String
-    ) = mutex.withLock {
+    ): Unit = mutex.withLock {
         withContext(Dispatchers.Default) {
             require(!current.value.locked) { "افتح القفل أولًا" }
             val verified = checkPassword(requiredCredential(), oldPassword)
             val next = verified.copy(
                 username = checkedUsername(username),
-                password = PasswordHasher.create(newPassword)
+                password = PasswordHasher.create(newPassword),
+                biometricAlias = null
             )
             store.write(next)
             credential = next
             current.value = SessionSnapshot(true, false, next.username, next.policy)
+            verified.biometricAlias?.let { biometrics.delete(it) }
+            Unit
         }
+    }
+
+    /** The alias is committed only after password verification AND a cryptographic prompt. */
+    internal suspend fun enableBiometric(password: String, prompt: suspend (Signature) -> Signature): Unit = mutex.withLock {
+        require(foreground && !current.value.locked && current.value.policy.isEnabled)
+        val epoch = securityEpoch
+        val verified = withContext(Dispatchers.Default) { checkPassword(requiredCredential(), password) }
+        credential = verified
+        val alias = "najim_biometric_" + UUID.randomUUID()
+        var committed = false
+        try {
+            biometrics.create(alias)
+            check(biometrics.prove(alias, prompt)) { "تعذر التحقق من البصمة" }
+            check(foreground && epoch == securityEpoch && !current.value.locked) { "أعد المحاولة بعد فتح القفل" }
+            val next = verified.copy(biometricAlias = alias)
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) { store.write(next) }
+                credential = next
+                committed = true
+                current.value = current.value.copy(biometricEnabled = true)
+                verified.biometricAlias?.let { biometrics.delete(it) }
+            }
+        } finally {
+            if (!committed) withContext(NonCancellable) { biometrics.delete(alias) }
+        }
+    }
+
+    internal suspend fun disableBiometric(): Unit = mutex.withLock {
+        require(!current.value.locked)
+        val record = requiredCredential()
+        val next = record.copy(biometricAlias = null)
+        withContext(NonCancellable) {
+            withContext(Dispatchers.IO) { store.write(next) }
+            credential = next
+            current.value = current.value.copy(biometricEnabled = false)
+            record.biometricAlias?.let { biometrics.delete(it) }
+        }
+    }
+
+    internal suspend fun unlockBiometric(prompt: suspend (Signature) -> Signature): Unit = mutex.withLock {
+        val record = requiredCredential()
+        require(foreground && current.value.locked && record.policy.isEnabled)
+        val alias = requireNotNull(record.biometricAlias) { "البصمة غير مفعلة" }
+        require(System.currentTimeMillis() >= record.blockedUntilEpochMillis) { "محاولات كثيرة؛ أعد المحاولة لاحقًا" }
+        val epoch = securityEpoch
+        check(biometrics.prove(alias, prompt)) { "تعذر التحقق من البصمة" }
+        check(foreground && epoch == securityEpoch && current.value.locked) { "أعد المحاولة" }
+        leftAtElapsedRealtime = null
+        current.value = current.value.copy(locked = false)
     }
 
     private fun checkedUsername(value: String): String = value.trim().also {

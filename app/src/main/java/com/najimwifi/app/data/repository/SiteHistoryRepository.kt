@@ -6,6 +6,7 @@ import com.najimwifi.app.data.local.entity.ArchiveBatchEntity
 import com.najimwifi.app.data.local.entity.ArchiveMembershipEntity
 import com.najimwifi.app.domain.model.ArchivedRecordType
 import com.najimwifi.app.domain.model.SiteHistoryRemoval
+import com.najimwifi.app.domain.model.SiteHistoryFilter
 import com.najimwifi.app.domain.model.historyKey
 import java.util.UUID
 
@@ -15,7 +16,10 @@ class SiteHistoryRepository(private val db: NajimDatabase) {
         require(customerId.isNotBlank())
         requireNotNull(db.customerDao().findById(customerId)) { "الموقع غير موجود" }
         val dao = db.cardMovementDao()
-        val selected = request.matching(dao.readSiteHistory(customerId))
+        val filter = request.filter ?: SiteHistoryFilter(packageId = request.packageId)
+        val selected = request.matching(dao.readSiteHistory(customerId,
+            startAt = filter.range.startInclusive, endAt = filter.range.endExclusive,
+            operation = filter.operation.name, packageId = filter.packageId))
         require(selected.map { it.historyKey() }.toSet() == request.expectedKeys) {
             "تغير السجل منذ التأكيد؛ راجع العمليات وحددها مجددًا"
         }

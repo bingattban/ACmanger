@@ -1,5 +1,6 @@
 package com.najimwifi.app.ui.security
 
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.najimwifi.app.security.LockPolicy
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 data class SecurityUiState(
     val configured: Boolean = false,
@@ -20,13 +22,15 @@ data class SecurityUiState(
     val policy: LockPolicy = LockPolicy.OFF,
     val busy: Boolean = false,
     val error: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val biometricEnabled: Boolean = false
 )
 
 class SecurityViewModel(private val manager: LoginSessionManager) : ViewModel() {
     private val busy = MutableStateFlow(false)
     private val error = MutableStateFlow<String?>(null)
     private val message = MutableStateFlow<String?>(null)
+    private var biometricJob: Job? = null
 
     val state: StateFlow<SecurityUiState> = combine(
         manager.state, busy, error, message
@@ -39,7 +43,8 @@ class SecurityViewModel(private val manager: LoginSessionManager) : ViewModel() 
             policy = session.policy,
             busy = isBusy,
             error = session.storageError ?: issue,
-            message = notice
+            message = notice,
+            biometricEnabled = session.biometricEnabled
         )
     }.stateIn(
         viewModelScope,
@@ -50,7 +55,8 @@ class SecurityViewModel(private val manager: LoginSessionManager) : ViewModel() 
             ready = manager.state.value.ready,
             username = manager.state.value.username,
             policy = manager.state.value.policy,
-            error = manager.state.value.storageError
+            error = manager.state.value.storageError,
+            biometricEnabled = manager.state.value.biometricEnabled
         )
     )
 
@@ -60,18 +66,21 @@ class SecurityViewModel(private val manager: LoginSessionManager) : ViewModel() 
 
     fun dismissFeedback() = clearInternalMessages()
 
-    fun onBackground() = manager.onBackground()
+    fun onBackground() {
+        manager.onBackground()
+        biometricJob?.cancel()
+    }
     fun onForeground() = manager.onForeground()
     fun lockNow() = manager.lockNow()
 
     private fun execute(
         successMessage: String,
         work: suspend () -> Unit
-    ) {
-        if (busy.value) return
+    ): Job? {
+        if (busy.value) return null
         busy.value = true
         clearInternalMessages()
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 work()
                 message.value = successMessage
@@ -100,6 +109,22 @@ class SecurityViewModel(private val manager: LoginSessionManager) : ViewModel() 
             require(password == confirm) { "تأكيد كلمة المرور غير مطابق" }
             manager.activate(username, password, policy)
         }
+
+    fun enableBiometric(activity: FragmentActivity, password: String) {
+        biometricJob = execute("تم تفعيل فتح القفل بالبصمة") {
+            manager.enableBiometric(password) { requestBiometric(activity, it) }
+        } ?: biometricJob
+    }
+
+    fun unlockBiometric(activity: FragmentActivity) {
+        biometricJob = execute("تم فتح القفل") {
+            manager.unlockBiometric { requestBiometric(activity, it) }
+        } ?: biometricJob
+    }
+
+    fun disableBiometric() {
+        execute("تم إيقاف فتح القفل بالبصمة") { manager.disableBiometric() }
+    }
 
     fun updateCredentials(
         oldPassword: String,

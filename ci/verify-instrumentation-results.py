@@ -4,6 +4,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 required = {
+    "com.najimwifi.app.security.BiometricSessionTest",
     "com.najimwifi.app.data.SiteHistoryArchiveTest",
     "com.najimwifi.app.data.ManualBalanceTransactionTest",
     "com.najimwifi.app.data.SiteWorkflowIntegrationTest",

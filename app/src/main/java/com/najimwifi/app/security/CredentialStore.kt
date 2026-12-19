@@ -19,7 +19,8 @@ data class LocalCredential(
     val password: PasswordDigest,
     val policy: LockPolicy,
     val failures: Int = 0,
-    val blockedUntilEpochMillis: Long = 0L
+    val blockedUntilEpochMillis: Long = 0L,
+    val biometricAlias: String? = null
 )
 
 class CredentialStore(context: Context) {
@@ -56,7 +57,8 @@ class CredentialStore(context: Context) {
                 ),
                 policy = LockPolicy.valueOf(data.getString("policy")),
                 failures = data.getInt("failures"),
-                blockedUntilEpochMillis = data.getLong("blockedUntil")
+                blockedUntilEpochMillis = data.getLong("blockedUntil"),
+                biometricAlias = data.optString("biometricAlias").takeIf { it.startsWith("najim_biometric_") }
             )
         } finally {
             plaintext.fill(0)
@@ -75,6 +77,7 @@ class CredentialStore(context: Context) {
             put("policy", record.policy.name)
             put("failures", record.failures)
             put("blockedUntil", record.blockedUntilEpochMillis)
+            record.biometricAlias?.let { put("biometricAlias", it) }
         }.toString().toByteArray(Charsets.UTF_8)
 
         val encrypted = try {
