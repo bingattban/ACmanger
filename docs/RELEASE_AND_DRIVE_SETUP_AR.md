@@ -1,42 +1,23 @@
-# تجهيز نشر نجم واي فاي — دليل مالك المشروع (خارج التطبيق)
+# تجهيز إصدار نجم واي فاي — دليل المالك
 
-## بناء مستقل
+## سياسة الإصدار والتوقيع
 
-التطبيق مشروع Android/Gradle مستقل. المتطلبات: JDK 21، وAndroid SDK 36، وتوزيعة Gradle 9.6.1 المُشار إليها في Wrapper، ومصدر تبعيات Maven متاح. لا يُضاف مسار AAPT2 خاص بهاتف معين إلى ملفات المشروع.
+- معرف التطبيق ثابت: `com.najimwifi.app`؛ الحد الأدنى Android 11 (API 30)، وcompile/target SDK 36. البناء الحالي JDK 21 وGradle Wrapper 9.6.1.
+- الإصدار الموحد بعد مراحل P0–P5: `versionName=1.1` و`versionCode=2`. الإصدار السابق المتحقق منه فعليًا هو 1.0/1: فُحص Manifest من APK الموقّع في [تشغيل P5 رقم 85](https://github.com/bingattban/ACmanger/actions/runs/50484744765)، artifact 17308842636، وتطابقت ملفات SHA256SUMS. لا توجد إصدارات أو وسوم منشورة في المستودع وقت الفحص. إذا وُزعت نسخة خارج GitHub برقم أحدث، لا توزع 1.1 قبل مقارنة رقمها وشهادتها.
+- زيّد versionCode مرة لكل إصدار موزع، وversionName بحسب الإصدار المعلن؛ لا ترفع الأرقام على كل تعديل أو اختبار. لا تغيّر applicationId أو تعيد التوقيع بمفتاح بديل.
+- SHA-256 العام لشهادة APK السابق: `0fb9c542fe7a90a9187a71391bca0964badb22624cdc2f9e1cc7e092660435b5`. يتحقق CI من تطابق شهادة مفتاح المالك وAPK النهائي وهذه الشهادة المرجعية. أي اختلاف يتطلب مراجعة المالك قبل التوزيع؛ لا تتجاوز الفحص أو تحذف التطبيق المثبت.
+- المسار `Android CI` يشغّل Android Core وAndroid Release بالتوازي في GitHub Actions. داخل Release تُجرى الاختبارات قبل بناء Debug وRelease. يفحص CI Manifest الحزمتين وأرقام الإصدار والتوقيع وSHA-256، ويحفظ APK الوظيفيين مع SHA256SUMS.txt وRELEASE-INFO.txt. ملفات Actions ليست نشرًا عامًا ولا إثبات تثبيت على هاتف.
 
-تُخفى نافذة التشخيص وبصمة SHA-1 ورسائل إعداد OAuth التقنية في إصدار Release؛ وتبقى في Debug فقط. راجع Manifest المُدمج للإصدار قبل النشر للتحقق من غياب LogSender ومكونات الاختبار.
+## البناء المحلي أو GitHub
 
-## توقيع Release
+1. استخدم مفتاح المالك الأصلي فقط. للبناء المحلي ضع نسخة منه في مكان آمن خارج التحكم بالإصدارات، واملأ قالب `keystore.properties.example` في الملف المستبعد `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword).
+2. شغّل `./gradlew :app:lintDebug :app:testDebugUnitTest :app:testReleaseUnitTest`، ثم `./gradlew :app:assembleDebug :app:assembleRelease`. اختياريًا يمكن للمالك بناء AAB محليًا عبر `bundleRelease`، وليس جزءًا من توزيع Actions الحالي.
+3. في GitHub Actions تُستخدم الأسرار `KEYSTORE_BASE64` و`KEYSTORE_PASSWORD` و`KEY_ALIAS` و`KEY_PASSWORD`. لا ترفع المفاتيح أو كلمات المرور إلى المستودع أو المحادثة.
+4. راجع Artifact باسم `ACmanger-debug-and-owner-signed-release`: تحقق عبر `sha256sum -c SHA256SUMS.txt`، و`apksigner verify --verbose --print-certs ACmanger-release.apk`، وقارن معلومات الحزمة بالإصدار المتوقع. لا تستخدم Debug كتحديث لنسخة Release؛ التوقيع مختلف عادةً.
+5. Release يستخدم R8، ولا يعرض لوحة التشخيص أو بصمة OAuth في الواجهة؛ Debug يحتفظ بهما للاختبار. لا يوجد نشر آلي أو خدمة تحديث داخل التطبيق.
 
-1. أنشئ أو استخدم شهادة توقيع إنتاجية مملوكة لك، واحفظها في مكان آمن. ضع نسخة مؤقتة منها باسم `release-keystore.jks` في جذر المشروع (مستبعد من Git).
-2. انسخ `keystore.properties.example` إلى `keystore.properties`، واملأ `storeFile` و`storePassword` و`keyAlias` و`keyPassword`. الملف الناتج مستبعد من Git أيضًا.
-3. شغّل فحوص Python واختبارات Gradle قبل إنتاج ملفات النشر.
-4. نفّذ `./gradlew :app:assembleRelease :app:bundleRelease`. يفشل البناء عمدًا إذا لم تتوفر إعدادات التوقيع الحقيقية.
-5. تحقق من توقيع `app-release.apk` عبر `apksigner verify --verbose --print-certs`، ومن AAB باستخدام `jarsigner -verify -strict`.
-6. احتفظ بالمفتاح وبياناته منفصلين عن المشروع. لا ترفع مفتاحًا أو كلمات مرور إلى المستودع أو المحادثات.
+## القبول قبل التوزيع
 
-يمكن استخدام GitHub Actions يدويًا من `Signed Android Release (manual)` داخل Environment محمي باسم `release`، بشرط توفير الأسرار التالية:
-
-- `NAJIM_RELEASE_KEYSTORE_BASE64`: محتويات ملف JKS مشفرة Base64 (ليست بحد ذاتها تشفيرًا آمنًا؛ لذلك تُحفظ كسر GitHub).
-- `NAJIM_RELEASE_STORE_PASSWORD`: كلمة مرور المخزن.
-- `NAJIM_RELEASE_KEY_ALIAS`: الاسم المستعار للمفتاح.
-- `NAJIM_RELEASE_KEY_PASSWORD`: كلمة مرور المفتاح.
-
-هذا المسار يبني APK وAAB موقّعين ولا ينشرهما تلقائيًا على Google Play. عند اعتماد Play App Signing يجب إدارة شهادة App Signing وشهادة الرفع وفق تعليمات Play Console.
-
-## Google Drive
-
-البرنامج يتضمن كود OAuth عبر Google Identity Services و`drive.appdata` ونسخًا مشفرة بامتداد `.njbak` وتصفحًا واستعادةً وجدولةً باستخدام WorkManager. **هذه قدرة مصدرية وليست إثبات اتصال ناجح بالإنتاج**.
-
-المطلوب خارج التطبيق: مشروع Google Cloud، وتفعيل Google Drive API، وتهيئة شاشة الموافقة، وعميل OAuth من نوع Android يطابق الحزمة `com.najimwifi.app` وبصمة SHA-1 لشهادة التطبيق المنشور. إذا اختلفت شهادة Google Play App Signing، سجّل بصمتها أيضًا. للمعلومات الإضافية راجع `docs/GOOGLE_DRIVE_OAUTH_SETUP_AR.md`.
-
-## قبول الإصدار
-
-- اجتياز `python3 scripts/verify_project.py` و`python3 scripts/check_publication_contract.py` وبقية فحوص المصدر.
-- اجتياز اختبارات JVM ثم إنتاج Release موقّع وفحص Manifest والتوقيع ومحتويات الحزمة.
-- اختبار إنشاء عميل وفئة، والتسليم، والمحاسبة، والتحصيل، وسلامة الديون على هاتف اختبار مع بيانات تجريبية.
-- اختبار تصدير نسخة مشفرة، وفحصها واستعادتها على جهاز مستقل، ثم اختبار Drive (التفويض والرفع والتنزيل والاستعادة) والنسخ المجدول.
-- اختبار التحديث من النسخة المنشورة السابقة بمفتاح التوقيع المعتمد؛ لا تستبدل التطبيق المثبت بتوقيع مختلف قبل التحقق من نقل البيانات.
-- إعداد صفحة المتجر وسياسة الخصوصية وتصريحات Data safety ومراجعة متطلبات النشر في Google Play قبل الإطلاق.
-
-**لا توجد في هذه الحزمة شهادة توقيع حقيقية أو حساب Google Cloud متصل، ولم يُجرَ تجميع Release أو اختبار Drive فعلي من داخل هذه البيئة.**
+- تحقق من نجاح Core وRelease على SHA واحد ووجود نتائج المحاكي والنسختين الموقّعتين. نتائج P5 المثبتة: الاختبارات، فحص تقارير المحاكي، بناء R8 والتوقيع وSHA-256 نجحت. نتائج P6 تُعتمد من تشغيل طلب الدمج نفسه؛ لا تُفترض مسبقًا.
+- نفّذ بروتوكول الجهازين والتحديث والاستعادة في [SITE_UI_ACCEPTANCE_AR.md](SITE_UI_ACCEPTANCE_AR.md). التحديث الميداني فوق النسخة الموزعة السابقة، البصمة الحقيقية، واستعادة جهاز ثانٍ وDrive ما زالت بانتظار اختبار فعلي. لا توزع فوق بيانات تشغيل قبل ذلك.
+- إعداد Drive المنفصل في [GOOGLE_DRIVE_OAUTH_SETUP_AR.md](GOOGLE_DRIVE_OAUTH_SETUP_AR.md)؛ الحزمة والشهادة وحساب Google يجب أن تتوافق. لا يلزم طلب صلاحية Drive كاملة أو إنشاء منصة توزيع جديدة.
