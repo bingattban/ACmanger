@@ -167,6 +167,10 @@ jobs:
           export NAJIM_RELEASE_KEY_ALIAS="$KEY_ALIAS"
           export NAJIM_RELEASE_KEY_PASSWORD="$KEY_PASSWORD"
           expected="$(keytool -exportcert -alias "$KEY_ALIAS" -keystore "$NAJIM_RELEASE_STORE_FILE" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          # Public certificate fingerprint extracted from the verified P5 release APK
+          # (run 50484744765, artifact 17308842636). Do not rotate silently.
+          previous_owner_sha256="0fb9c542fe7a90a9187a71391bca0964badb22624cdc2f9e1cc7e092660435b5"
+          [[ "$expected" == "$previous_owner_sha256" ]] || { echo "::error::Signing key differs from previously verified release"; exit 1; }
           ./gradlew --no-daemon :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
           test -s "$apk"
@@ -182,6 +186,16 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk artifacts/ACmanger-debug.apk
           cp app/build/outputs/apk/release/app-release.apk artifacts/ACmanger-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify artifacts/ACmanger-debug.apk
+          # Inspect the packaged manifests, not merely the source version declarations.
+          code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)"
+          version="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)"
+          [[ "$code" =~ ^[0-9]+$ && "$code" -gt 1 && -n "$version" ]]
+          for apk in artifacts/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/acm-badging.txt"
+            grep -F "package: name='com.najimwifi.app' versionCode='$code' versionName='$version'" "$RUNNER_TEMP/acm-badging.txt" >/dev/null
+          done
+          certificate="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/acm-signature.txt" | tr 'A-F' 'a-f')"
+          printf 'package=com.najimwifi.app\nversionCode=%s\nversionName=%s\nreleaseCertificateSHA256=%s\ncommit=%s\n' "$code" "$version" "$certificate" "$GITHUB_SHA" > artifacts/RELEASE-INFO.txt
           (cd artifacts && sha256sum *.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - name: Upload verified APKs
         uses: actions/upload-artifact@v4
@@ -191,4 +205,4 @@ jobs:
           if-no-files-found: error
       - name: Remove temporary signing file
         if: always()
-        run: rm -f -- "$RUNNER_TEMP/acm-owner-release.keystore" "$RUNNER_TEMP/acm-signature.txt"
+        run: rm -f -- "$RUNNER_TEMP/acm-owner-release.keystore" "$RUNNER_TEMP/acm-signature.txt" "$RUNNER_TEMP/acm-badging.txt"
