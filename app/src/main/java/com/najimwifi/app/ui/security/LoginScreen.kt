@@ -38,6 +38,11 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.activity.compose.LocalActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,6 +68,16 @@ fun LoginScreen(
     embedded: Boolean = false
 ) {
     val state by viewModel.state.collectAsState()
+    val activity = LocalActivity.current as? FragmentActivity
+    var available by remember(activity) { mutableStateOf(activity?.let(::biometricAvailable) == true) }
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) available = activity?.let(::biometricAvailable) == true
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+    var biometricPassword by remember { mutableStateOf("") }
     var username by remember(state.username, state.locked) {
         mutableStateOf(state.username)
     }
@@ -148,6 +163,14 @@ fun LoginScreen(
 
         when {
             state.locked -> {
+                if (state.biometricEnabled) {
+                    if (available && activity != null) {
+                        OutlinedButton(onClick = { viewModel.unlockBiometric(activity) },
+                            enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                            Text("فتح القفل بالبصمة")
+                        }
+                    } else Text("البصمة الآمنة غير متاحة؛ استخدم كلمة المرور")
+                }
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
@@ -292,6 +315,28 @@ fun LoginScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                            }
+                        }
+                    }
+                }
+
+                if (state.policy.isEnabled) {
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow, border = najimCardBorder()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("فتح القفل بالبصمة", style = MaterialTheme.typography.titleLarge)
+                            if (!available) Text("البصمة الآمنة غير متاحة على الجهاز أو لم تُسجل بعد")
+                            if (state.biometricEnabled) {
+                                Text("مفعّل — كلمة المرور تبقى متاحة")
+                                OutlinedButton(onClick = viewModel::disableBiometric, enabled = !state.busy,
+                                    modifier = Modifier.fillMaxWidth()) { Text("إيقاف البصمة") }
+                            } else if (available && activity != null) {
+                                SecretField("كلمة المرور الحالية", biometricPassword) { biometricPassword = it }
+                                Button(onClick = {
+                                    viewModel.enableBiometric(activity, biometricPassword)
+                                    biometricPassword = ""
+                                }, enabled = !state.busy && biometricPassword.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()) { Text("تفعيل فتح القفل بالبصمة") }
                             }
                         }
                     }

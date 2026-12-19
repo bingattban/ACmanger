@@ -64,6 +64,8 @@ class SiteHistoryArchiveTest {
         val filter = SiteHistoryFilter(interval, HistoryOperationType.MANUAL, f.p200.id)
         val active = dao.readSiteHistory(id)
         val selected = active.filter(filter::matches)
+        assertEquals(selected, dao.observeSiteHistory(id, false, interval.startInclusive,
+            interval.endExclusive, filter.operation.name, filter.packageId).first())
         assertEquals(1, selected.size)
         assertEquals("MANUAL_INCREASE", selected.single().operation)
         assertEquals(2L, selected.single().quantity)
@@ -73,7 +75,8 @@ class SiteHistoryArchiveTest {
         val filteredRequest = SiteHistoryRemoval(f.p200.id, setOf(day), selected.map { it.historyKey() }.toSet(), filter)
         assertEquals(1, repo.remove(id, filteredRequest))
         assertEquals(active.filterNot { it.historyKey() in filteredRequest.expectedKeys }, dao.readSiteHistory(id))
-        assertEquals(selected, dao.readSiteHistory(id, archived = true).filter(filter::matches))
+        assertEquals(selected, dao.readSiteHistory(id, archived = true, startAt = interval.startInclusive,
+            endAt = interval.endExclusive, operation = filter.operation.name, packageId = filter.packageId))
         assertEquals(4L, f.cards(f.p200))
         assertEquals(5L, f.cards(f.p500))
         assertEquals(540L, f.debt())

@@ -27,6 +27,10 @@ private const val SITE_HISTORY_QUERY = """
                                      ELSE 'SITE_HISTORY_MANUAL' END) AS isArchived
         FROM card_movements m
         WHERE m.customerId = :customerId AND m.kind IN ('DELIVERY', 'MANUAL_ADJUSTMENT')
+          AND m.committedAtEpochMillis >= :startAt AND m.committedAtEpochMillis < :endAt
+          AND (:packageId IS NULL OR m.packageId = :packageId)
+          AND (:operation = 'ALL' OR (:operation = 'DELIVERY' AND m.kind = 'DELIVERY')
+               OR (:operation = 'MANUAL' AND m.kind = 'MANUAL_ADJUSTMENT'))
         UNION ALL
         SELECT l.id AS rowId, l.packageId AS packageId,
             g.committedAtEpochMillis AS occurredAt, 'SETTLEMENT' AS operation,
@@ -42,6 +46,9 @@ private const val SITE_HISTORY_QUERY = """
                 WHERE a.recordType = 'SITE_HISTORY_SETTLEMENT' AND a.recordId = l.id) AS isArchived
         FROM settlement_lines l JOIN settlement_groups g ON g.id = l.settlementGroupId
         WHERE g.customerId = :customerId
+          AND g.committedAtEpochMillis >= :startAt AND g.committedAtEpochMillis < :endAt
+          AND (:packageId IS NULL OR l.packageId = :packageId)
+          AND (:operation = 'ALL' OR :operation = 'SETTLEMENT')
     )
     SELECT rowId, packageId, occurredAt, operation, quantity, remaining, amountDueMinor,
         packageName, customerName, isReversed FROM history
@@ -66,10 +73,16 @@ data class CustomerPackageConsignmentRow(
 interface CardMovementDao {
     /** Read-only projection; historical price and counts are taken from the posted operation. */
     @Query(SITE_HISTORY_QUERY)
-    fun observeSiteHistory(customerId: String, archived: Boolean = false): Flow<List<SiteHistoryRow>>
+    fun observeSiteHistory(customerId: String, archived: Boolean = false,
+        startAt: Long = 0L, endAt: Long = Long.MAX_VALUE,
+        operation: String = "ALL", packageId: String? = null
+    ): Flow<List<SiteHistoryRow>>
 
     @Query(SITE_HISTORY_QUERY)
-    suspend fun readSiteHistory(customerId: String, archived: Boolean = false): List<SiteHistoryRow>
+    suspend fun readSiteHistory(customerId: String, archived: Boolean = false,
+        startAt: Long = 0L, endAt: Long = Long.MAX_VALUE,
+        operation: String = "ALL", packageId: String? = null
+    ): List<SiteHistoryRow>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertHistoryArchive(batch: ArchiveBatchEntity)

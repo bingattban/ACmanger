@@ -22,6 +22,7 @@ import com.najimwifi.app.domain.model.ConsignmentEffect
 import com.najimwifi.app.domain.model.Customer
 import com.najimwifi.app.domain.model.Package
 import com.najimwifi.app.domain.model.SiteHistoryRow
+import com.najimwifi.app.domain.model.SiteHistoryFilter
 import com.najimwifi.app.domain.rules.CalculatedSettlement
 import com.najimwifi.app.domain.service.SettlementService
 import java.util.concurrent.ConcurrentHashMap
@@ -207,9 +208,10 @@ class HomeViewModel(
     suspend fun removeSiteHistory(customerId: String, request: com.najimwifi.app.domain.model.SiteHistoryRemoval): Int =
         com.najimwifi.app.data.repository.SiteHistoryRepository(database).remove(customerId, request)
 
-    fun observeSiteHistory(customerId: String, archived: Boolean = false): kotlinx.coroutines.flow.Flow<List<SiteHistoryRow>> {
+    fun observeSiteHistory(customerId: String, archived: Boolean = false, filter: SiteHistoryFilter = SiteHistoryFilter()): kotlinx.coroutines.flow.Flow<List<SiteHistoryRow>> {
         require(customerId.isNotBlank())
-        return database.cardMovementDao().observeSiteHistory(customerId, archived).distinctUntilChanged()
+        return database.cardMovementDao().observeSiteHistory(customerId, archived,
+            filter.range.startInclusive, filter.range.endExclusive, filter.operation.name, filter.packageId).distinctUntilChanged()
     }
 
     fun observeCustomerDetails(

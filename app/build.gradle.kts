@@ -150,6 +150,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation(libs.androidx.activity.compose)
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment:1.8.9")
     implementation(libs.androidx.navigation.compose)
 
     implementation(libs.google.material.components)

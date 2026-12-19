@@ -738,6 +738,15 @@ class AccountingRepositoryImpl(
             "Settlement sales require linked financial reversal; not supported here"
         }
 
+        require(db.cardMovementDao().findReversalOf(original.id) == null) {
+            "هذه الحركة معكوسة بالفعل"
+        }
+        require(!db.settlementDao().hasLaterPhysicalCount(
+            original.customerId, original.packageId, original.committedAtEpochMillis, ""
+        )) {
+            "توجد محاسبة لاحقة أو بنفس التوقيت؛ تعذر إثبات سلامة العكس"
+        }
+
         val before = db.cardMovementDao()
             .currentBalance(
                 original.customerId,
