@@ -9,6 +9,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.najimwifi.app.ui.settings.BackupFeedbackDialog
 import com.najimwifi.app.ui.settings.DriveConnectionStatusCard
+import com.najimwifi.app.ui.settings.DriveConnectionSession
+import com.najimwifi.app.backup.DriveHttpException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import com.najimwifi.app.ui.theme.NajimWifiTheme
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -61,9 +66,9 @@ class BackupFeedbackInteractionTest {
                     DriveConnectionStatusCard(
                         authorizing = stage.value in 1..2,
                         verifying = stage.value == 2,
-                        verified = stage.value == 3,
+                        verified = stage.value in listOf(3, 5),
                         hasFailure = stage.value == 4,
-                        versionCount = 0
+                        versionCount = if (stage.value == 5) 0 else null
                     )
                 }
             }
@@ -79,9 +84,48 @@ class BackupFeedbackInteractionTest {
         compose.onNodeWithText("عدد النسخ المتاحة: 0").assertDoesNotExist()
         compose.runOnIdle { stage.value = 3 }
         compose.onNodeWithText("تم التحقق من الاتصال بـ Google Drive").assertIsDisplayed()
+        compose.onNodeWithText("عدد النسخ المتاحة: 0").assertDoesNotExist()
+        compose.onNodeWithText("يمكنك عرض النسخ أو استعادتها عند الحاجة.").assertIsDisplayed()
+        compose.runOnIdle { stage.value = 5 }
         compose.onNodeWithText("عدد النسخ المتاحة: 0").assertIsDisplayed()
     }
 
+
+    @Test fun savedAccountConnectsSilentlyOnlyAfterVerifiedAccess() = runBlocking {
+        val session = DriveConnectionSession(null)
+        var requests = 0
+        val authorize: suspend (String) -> String = {
+            assertEquals("saved@example.invalid", it)
+            requests++
+            "test-token"
+        }
+        val verify: suspend (String) -> Unit = {
+            assertEquals("test-token", it)
+            assertNull(session.token.value)
+        }
+        session.connectSilently(authorize, verify) { "consent required" }
+        assertEquals(0, requests)
+        session.selectedAccount.value = "saved@example.invalid"
+        session.connectSilently(authorize, { throw DriveHttpException(503) }) { "consent required" }
+        assertNull(session.token.value)
+        assertFalse(session.checking.value)
+        session.connectSilently({ throw IllegalArgumentException("AUTH_REQUIRED") }, verify) { "consent required" }
+        assertEquals("consent required", session.authIssue.value)
+        assertNull(session.token.value)
+        session.connectSilently(authorize, verify) { "consent required" }
+        assertEquals("test-token", session.token.value)
+        assertNull(session.authIssue.value)
+        assertFalse(session.checking.value)
+        session.connectSilently(authorize, verify) { "consent required" }
+        assertEquals(2, requests)
+        session.manualAuthorizing.value = true
+        session.connectSilently(authorize, verify, refresh = true) { "consent required" }
+        assertEquals(2, requests)
+        session.manualAuthorizing.value = false
+        session.connectSilently(authorize, verify, refresh = true) { "consent required" }
+        assertEquals(3, requests)
+        assertEquals("test-token", session.token.value)
+    }
 
     @Test fun driveAuthorizationUsesExplicitAccountAndOriginalScope() {
         val auth = DriveAuthorization(ApplicationProvider.getApplicationContext<Context>())

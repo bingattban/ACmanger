@@ -22,7 +22,7 @@ class DriveAuthorization(context: Context) {
     }
 
     private val app = context.applicationContext
-    private val client = Identity.getAuthorizationClient(app)
+    private val client by lazy { Identity.getAuthorizationClient(app) }
     private val accountPrefs = app.getSharedPreferences("najim_drive_account", Context.MODE_PRIVATE)
 
     fun selectedAccount(): String? = accountPrefs.getString("account", null)?.takeIf { it.isNotBlank() }
@@ -101,7 +101,12 @@ class DriveAuthorization(context: Context) {
         if (BuildConfig.DEBUG) DriveAuthMessages.activityCanceled()
         else "لم تكتمل الموافقة على ربط Google Drive."
 
-    /** Background workers may reuse an existing grant but never display consent UI. */
+    internal fun silentFailureMessage(error: Exception): String =
+        if (error is IllegalArgumentException && error.message?.startsWith("AUTH_REQUIRED:") == true)
+            "يتطلب Google موافقتك مجددًا. اضغط الاتصال بـ Google Drive عند الحاجة."
+        else describeError(error)
+
+    /** Background workers and app startup may reuse an existing grant but never display consent UI. */
     suspend fun tokenWithoutUi(accountName: String): String = suspendCancellableCoroutine { continuation ->
         client.authorize(request(accountName))
             .addOnSuccessListener { result ->

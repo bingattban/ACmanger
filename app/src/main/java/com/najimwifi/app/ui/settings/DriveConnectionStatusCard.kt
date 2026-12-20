@@ -42,7 +42,7 @@ internal fun DriveConnectionStatusCard(
     verifying: Boolean,
     verified: Boolean,
     hasFailure: Boolean,
-    versionCount: Int
+    versionCount: Int?
 ) {
     val status = when {
         verifying -> "جارٍ التحقق من الوصول إلى مجلد النسخ"
@@ -71,13 +71,14 @@ internal fun DriveConnectionStatusCard(
             )
             if (successful) {
                 Text(
-                    "عدد النسخ المتاحة: ${formatGroupedNumber(versionCount.toLong())}",
+                    if (versionCount != null) "عدد النسخ المتاحة: ${formatGroupedNumber(versionCount.toLong())}"
+                    else "يمكنك عرض النسخ أو استعادتها عند الحاجة.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             } else if (!authorizing && !verifying && !hasFailure) {
                 Text(
-                    "اضغط زر الاتصال للتحقق من صلاحية الوصول، حتى لو سبق ربط الحساب.",
+                    "اربط حساب Google أول مرة؛ سيتصل التطبيق تلقائيًا عند فتحه لاحقًا.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

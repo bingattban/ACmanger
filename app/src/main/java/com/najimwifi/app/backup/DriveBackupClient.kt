@@ -72,6 +72,13 @@ class DriveBackupClient(private val context: Context) {
         return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
     }
 
+    /** Verify appDataFolder access without retrieving backup metadata or displaying versions. */
+    suspend fun verifyAccess(token: String) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val conn = connection("$API?spaces=appDataFolder&pageSize=1&fields=nextPageToken", token, "GET")
+            try { response(conn, setOf(200)); Unit } finally { conn.disconnect() }
+        }
+
     suspend fun list(token: String): List<DriveBackupVersion> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val all = mutableListOf<DriveBackupVersion>()
