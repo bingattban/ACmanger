@@ -12,6 +12,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -24,6 +30,10 @@ import com.najimwifi.app.data.settings.AppearanceMode
 import com.najimwifi.app.data.settings.SettingsStore
 import com.najimwifi.app.ui.navigation.RootNavGraph
 import com.najimwifi.app.ui.settings.LocalPackageOrder
+import com.najimwifi.app.ui.settings.DriveConnectionSession
+import com.najimwifi.app.ui.settings.LocalDriveConnectionSession
+import com.najimwifi.app.backup.DriveAuthorization
+import com.najimwifi.app.backup.DriveBackupClient
 import com.najimwifi.app.ui.theme.NajimWifiTheme
 
 @Composable
@@ -32,7 +42,30 @@ fun NajimWifiApp() {
     val context = LocalContext.current.applicationContext
     val settingsStore = remember(context) { SettingsStore(context) }
     val preferences by settingsStore.settings.collectAsState(initial = null)
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    val driveAuthorization = remember(context) { DriveAuthorization(context) }
+    val driveSession = remember(context) { DriveConnectionSession(driveAuthorization.selectedAccount()) }
+    val driveScope = rememberCoroutineScope()
+    DisposableEffect(hostActivity, driveSession) {
+        val lifecycle = (hostActivity as? LifecycleOwner)?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                driveScope.launch {
+                    driveSession.connectSilently(
+                        authorize = driveAuthorization::tokenWithoutUi,
+                        verify = DriveBackupClient(context)::verifyAccess,
+                        refresh = true,
+                        authorizationFailure = driveAuthorization::silentFailureMessage
+                    )
+                }
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl,
+        LocalDriveConnectionSession provides driveSession
+    ) {
         val currentAppearance = preferences?.appearance ?: AppearanceMode.SYSTEM
         NajimWifiTheme(appearance = currentAppearance) {
             val dark = when (currentAppearance) {

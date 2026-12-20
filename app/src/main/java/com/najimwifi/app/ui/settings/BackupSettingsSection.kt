@@ -58,7 +58,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -96,14 +95,18 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     val authorization = remember(context) { DriveAuthorization(context) }
     val scope = rememberCoroutineScope()
 
-    var selectedAccount by rememberSaveable { mutableStateOf(authorization.selectedAccount()) }
-    var token by remember { mutableStateOf<String?>(null) }
-    var authIssue by remember { mutableStateOf<String?>(null) }
-    var authorizing by remember { mutableStateOf(false) }
+    val sharedSession = LocalDriveConnectionSession.current
+    val session = sharedSession ?: remember(context) { DriveConnectionSession(authorization.selectedAccount()) }
+    var selectedAccount by session.selectedAccount
+    var token by session.token
+    var authIssue by session.authIssue
+    var manualAuthorizing by session.manualAuthorizing
+    val authorizing = manualAuthorizing || session.checking.value
     var issue by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by session.manualTask
     var versions by remember { mutableStateOf<List<DriveBackupVersion>>(emptyList()) }
+    var versionsRequested by remember { mutableStateOf(false) }
     var currentStatus by remember { mutableStateOf(scheduler.status()) }
     var scheduleExpanded by remember { mutableStateOf(currentStatus.enabled) }
     var weekly by remember { mutableStateOf(currentStatus.weekly) }
@@ -130,6 +133,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     var legacyInput by remember { mutableStateOf("") }
     var legacyKey by remember { mutableStateOf<CharArray?>(null) }
     var restartNeeded by remember { mutableStateOf(false) }
+    var screenActive by remember { mutableStateOf(true) }
 
     fun task(action: String = "العملية", success: String? = null, work: suspend () -> Unit) {
         if (busy) return
@@ -145,6 +149,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 if (e is com.najimwifi.app.backup.DriveHttpException && e.status == 401) {
                     token = null
                     versions = emptyList()
+                    versionsRequested = false
                     authIssue = "انتهت صلاحية الاتصال بـ Google Drive؛ أعد الربط."
                 }
                 issue = "فشل $action: " + backupFailureMessage(e)
@@ -172,7 +177,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     fun updateSchedule(enabled: Boolean) {
-        if (busy || authorizing) return
+        if (busy || manualAuthorizing || (enabled && session.checking.value)) return
         issue = null
         notice = null
         if (!enabled) {
@@ -197,22 +202,24 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         } catch (failure: Exception) { issue = failure.message ?: "تعذر تفعيل النسخ المجدول" }
     }
 
-    fun verifyConnection(access: String) {
+    fun verifyConnection(access: String, account: String?) {
+        if (!screenActive || account == null || selectedAccount != account) return
         token = null
         authIssue = null
         versions = emptyList()
+        versionsRequested = false
         if (busy || selectedAccount.isNullOrBlank()) {
-            authorizing = false
+            manualAuthorizing = false
             authIssue = "لم يُتحقق من اتصال Drive بسبب عملية أخرى. أعد الربط بعد انتهائها."
             return
         }
-        authorizing = true
+        manualAuthorizing = true
         task("الاتصال بـ Google Drive") {
             try {
-                val remote = drive.list(access)
-                versions = remote
+                drive.verifyAccess(access)
+                if (selectedAccount != account) return@task
                 token = access
-                notice = "تم الاتصال بـ Google Drive بنجاح؛ عدد النسخ المتاحة: ${remote.size}"
+                notice = "تم الاتصال بـ Google Drive بنجاح"
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -220,7 +227,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 // Keep a safe, actionable failure visible even after the result dialog closes.
                 authIssue = driveVerificationFailure(failure)
                 throw failure
-            } finally { authorizing = false }
+            } finally { manualAuthorizing = false }
         }
     }
 
@@ -270,14 +277,14 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     val authorizeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { outcome: ActivityResult ->
-        authorizing = false
+        manualAuthorizing = false
         // Google's returned Intent may contain an ApiException status even if resultCode is not OK.
         // Never emit the Intent or the access token to the diagnostics log.
         if (outcome.data != null) {
             runCatching { authorization.finishAuthorization(outcome.data) }
                 .onSuccess {
                     NajimDiagnostics.driveAuthorization("authorized", activityCode = outcome.resultCode)
-                    verifyConnection(it)
+                    verifyConnection(it, selectedAccount)
                 }
                 .onFailure { error ->
                     token = null
@@ -306,15 +313,17 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         notice = null
         token = null
         versions = emptyList()
-        authorizing = true
+        versionsRequested = false
+        manualAuthorizing = true
         NajimDiagnostics.driveAuthorization("requested")
         authorization.authorize(
             accountName = accountName,
             resolve = { request ->
+                if (!screenActive) return@authorize
                 NajimDiagnostics.driveAuthorization("consent_opened")
                 runCatching { authorizeLauncher.launch(request) }
                     .onFailure { error ->
-                        authorizing = false
+                        manualAuthorizing = false
                         token = null
                         authIssue = authorization.describeError(error)
                         issue = authIssue
@@ -322,12 +331,14 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                     }
             },
             success = {
-                authorizing = false
+                if (!screenActive) return@authorize
+                manualAuthorizing = false
                 NajimDiagnostics.driveAuthorization("authorized")
-                verifyConnection(it)
+                verifyConnection(it, accountName)
             },
             failure = { description, googleCode ->
-                authorizing = false
+                if (!screenActive) return@authorize
+                manualAuthorizing = false
                 token = null
                 authIssue = description
                 issue = authIssue
@@ -337,7 +348,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     val chooseAccountLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { outcome ->
-        authorizing = false
+        manualAuthorizing = false
         if (outcome.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         val accountName = outcome.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
         val accountType = outcome.data?.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE)
@@ -366,10 +377,10 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
 
     fun chooseAccount() {
         if (busy || authorizing) return
-        authorizing = true
+        manualAuthorizing = true
         runCatching { chooseAccountLauncher.launch(authorization.accountPickerIntent()) }
             .onFailure {
-                authorizing = false
+                manualAuthorizing = false
                 issue = "تعذر فتح نافذة اختيار حساب Google. تحقق من خدمات Google Play."
             }
     }
@@ -406,7 +417,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                                 onFailure = { "تم الرفع بنجاح؛ تعذر تنظيف الإصدارات القديمة" }
                             )
                         } else { "تم الرفع بنجاح؛ لم تُحذف أي نسخة قديمة" }
-                        try { versions = drive.list(access) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { notice = notice.orEmpty() + "؛ تعذر تحديث قائمة النسخ" }
+                        try { if (versionsRequested) versions = drive.list(access) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { notice = notice.orEmpty() + "؛ تعذر تحديث قائمة النسخ" }
                     } finally { archive.delete() }
             } finally { password?.fill('\u0000') }
         }
@@ -441,7 +452,11 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         } else notice = "أُلغي اختيار النسخة؛ لم تتغير البيانات"
     }
 
-    DisposableEffect(Unit) { onDispose {
+    DisposableEffect(Unit) {
+        screenActive = true
+        onDispose {
+        screenActive = false
+        manualAuthorizing = false
         legacyKey?.fill('\u0000'); pendingTemp?.delete()
         pendingLocalPassword?.fill('\u0000')
     } }
@@ -451,7 +466,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         if (showTitle) Text("النسخ الاحتياطي والاستعادة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         
         Text("النسخ اليدوية دون كلمة مرور افتراضيًا. احتفظ بالملفات غير المحمية في مكان آمن؛ من يحصل عليها يستطيع قراءة بياناتها. تبقى قاعدة بيانات التطبيق مشفرة.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().toggleable(value = protectManual, enabled = !busy && !authorizing,
+        Row(Modifier.fillMaxWidth().toggleable(value = protectManual, enabled = !busy && !manualAuthorizing,
             role = Role.Checkbox, onValueChange = { protectManual = it }).padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Checkbox(checked = protectManual, onCheckedChange = null)
@@ -459,12 +474,12 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
         Text("النسخ المجدولة تبقى دون كلمة مرور. لا تُحذف النسخ المحمية تلقائيًا.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (busy || authorizing) {
+        if (busy || manualAuthorizing) {
             androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
             Text("جارٍ تنفيذ العملية...", style = MaterialTheme.typography.bodyMedium)
         }
         OutlinedButton(
-            enabled = !busy && !authorizing,
+            enabled = !busy && !manualAuthorizing,
             onClick = {
                 try {
                     val timestamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC).format(Instant.now())
@@ -475,7 +490,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         ) { Text("تصدير نسخة احتياطية إلى الهاتف", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
         
         OutlinedButton(
-            enabled = !busy && !authorizing, onClick = { openLocal.launch(arrayOf("*/*")) },
+            enabled = !busy && !manualAuthorizing, onClick = { openLocal.launch(arrayOf("*/*")) },
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
         ) { Text("استرداد نسخة من الهاتف", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
 
@@ -483,10 +498,10 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         Text("Google Drive — مجلد التطبيق المخفي", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         DriveConnectionStatusCard(
             authorizing = authorizing,
-            verifying = authorizing && busy,
+            verifying = session.checking.value || (authorizing && busy),
             verified = token != null,
             hasFailure = authIssue != null,
-            versionCount = versions.size
+            versionCount = if (versionsRequested) versions.size else null
         )
         selectedAccount?.let {
             Text("الحساب المختار: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -500,7 +515,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
             Text("لتغيير حساب النسخ المجدول، أوقف الجدولة أولًا ثم اربط الحساب الجديد. لن تُحذف النسخ السابقة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         
-        FilledTonalButton(
+        if (token == null || authorizing) FilledTonalButton(
             enabled = !busy && !authorizing,
             onClick = {
                 val accountName = selectedAccount
@@ -509,7 +524,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         ) {
             Icon(Icons.Rounded.Cloud, null)
             Text(
-                if (authorizing && busy) "  جارٍ التحقق من الاتصال..." else if (authorizing) "  جارٍ طلب تفويض Google..." else if (token == null) "  الاتصال بـ Google Drive" else "  تجديد تفويض Drive",
+                if (session.checking.value || (authorizing && busy)) "  جارٍ التحقق من الاتصال..." else if (authorizing) "  جارٍ طلب تفويض Google..." else "  الاتصال بـ Google Drive",
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold
             )
         }
@@ -553,7 +568,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         }
         
         OutlinedButton(
-            enabled = !busy && !authorizing && token != null, onClick = { task("عرض النسخ في Google Drive") { versions = drive.list(requireNotNull(token)); notice = if (versions.isEmpty()) "تم الاتصال بنجاح؛ لا توجد نسخ محفوظة" else "تم تحميل قائمة النسخ بنجاح: ${versions.size}" } },
+            enabled = !busy && !authorizing && token != null, onClick = { task("عرض النسخ في Google Drive") { versions = drive.list(requireNotNull(token)); versionsRequested = true; notice = if (versions.isEmpty()) "تم الاتصال بنجاح؛ لا توجد نسخ محفوظة" else "تم تحميل قائمة النسخ بنجاح: ${versions.size}" } },
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
         ) {
             Icon(Icons.Rounded.Cloud, null)
@@ -603,7 +618,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 Text(if (currentStatus.enabled) "الحالة: مفعّل" else "الحالة: متوقف", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { scheduleExpanded = !scheduleExpanded }) { Icon(Icons.Rounded.ExpandMore, contentDescription = "إظهار خيارات الجدولة") }
-            Switch(checked = currentStatus.enabled, enabled = !busy && !authorizing, onCheckedChange = ::updateSchedule)
+            Switch(checked = currentStatus.enabled, enabled = !busy && !manualAuthorizing && (currentStatus.enabled || !session.checking.value), onCheckedChange = ::updateSchedule)
         }
         
         AnimatedVisibility(visible = scheduleExpanded) {
@@ -668,7 +683,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy && !authorizing && newPassword.length in 12..256 &&
+                TextButton(enabled = !busy && !manualAuthorizing && (target == "local" || !session.checking.value) && newPassword.length in 12..256 &&
                     newPassword.isNotBlank() && newPassword == confirmPassword, onClick = {
                     val secret = newPassword.toCharArray()
                     clearNewPassword()
@@ -691,7 +706,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
     }
 
     val feedback = issue ?: notice
-    if (backupDialogRoute(legacyRequired, preview != null, feedback != null, busy, authorizing) == BackupDialogRoute.LEGACY) {
+    if (backupDialogRoute(legacyRequired, preview != null, feedback != null, busy, manualAuthorizing) == BackupDialogRoute.LEGACY) {
         AlertDialog(
             onDismissRequest = { if (!busy) clearPending() },
             title = { Text(if (protectedRestore) "نسخة محمية بكلمة مرور" else "نسخة قديمة مشفرة", fontWeight = FontWeight.Bold) },
@@ -732,7 +747,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         )
     }
 
-    preview?.takeIf { backupDialogRoute(legacyRequired, true, feedback != null, busy, authorizing) == BackupDialogRoute.PREVIEW }?.let { ready ->
+    preview?.takeIf { backupDialogRoute(legacyRequired, true, feedback != null, busy, manualAuthorizing) == BackupDialogRoute.PREVIEW }?.let { ready ->
         AlertDialog(
             onDismissRequest = { if (!busy) clearPending() },
             title = { Text("تم فحص النسخة بنجاح — معاينة الاسترداد", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) },
@@ -780,7 +795,7 @@ fun BackupSettingsSection(container: AppContainer, showTitle: Boolean = true) {
         )
     }
 
-    if (feedback != null && backupDialogRoute(legacyRequired, preview != null, true, busy, authorizing) == BackupDialogRoute.FEEDBACK) {
+    if (feedback != null && backupDialogRoute(legacyRequired, preview != null, true, busy, manualAuthorizing) == BackupDialogRoute.FEEDBACK) {
         BackupFeedbackDialog(feedback, issue != null, onDismiss = { issue = null; notice = null })
     }
 }
